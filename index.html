@@ -437,7 +437,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.28</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.30</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnImp">音声ファイルを取り込む</button>
@@ -541,6 +541,8 @@ input,textarea{-webkit-text-security:none}
     <label class="f" for="ownGroup">自分の野外奉仕のグループ（「野外奉仕のための集まり」の司会者の候補が、このグループの人から出ます）</label>
     <input type="text" id="ownGroup" placeholder="名簿のグループ欄と同じ表記（例：1）">
     <div class="hint">名前の後ろに付く「兄弟」「姉妹」を、一人ずつ選びます。予定表から入る名前にも自動で付きます。話者の名前の候補にも使います。</div>
+    <div class="row" id="memTools" style="margin:8px 0"><button id="btnMemAll">全員を選ぶ／解除</button><button id="btnMemNoSex">性別未設定の人を選ぶ</button><button id="btnMemDelSel">選んだ人を削除</button><button id="btnMemDelAll">全員を削除</button><button id="btnMemUndo" style="display:none">削除を元に戻す</button></div>
+    <div id="memSelMsg" class="hint"></div>
     <div id="memRows"></div>
     <div class="row" style="margin-top:10px"><button id="btnMemAdd">＋ 追加</button><button id="btnMemSave" class="primary">保存</button><span id="memMsg" class="hint"></span></div>
     <label class="f" for="memBulk">まとめて登録（1行に1人。「名前,兄弟」「名前,姉妹」の形でも読めます）</label>
@@ -687,6 +689,14 @@ input,textarea{-webkit-text-security:none}
         <div class="row" style="margin-top:8px"><button id="dMerge" class="primary">このアプリの文字起こしと合算して清書</button></div>
         <div class="hint">このアプリの文字起こし＋①＋②（入れたものだけ）を突き合わせ、聞き間違いを直して読みやすく整えます（文字だけをGeminiに送ります）。結果は「文章を差し替える」の欄に入るので、確認してから差し替えてください。今の文字起こしは「前の版」に残ります。</div>
       </div>
+      <details id="dSplitBox" style="margin-top:10px"><summary>文字起こしを分割する（プログラム・公開講演と「塔」研究・見出し）</summary>
+        <label class="f" for="dSplitMode">分け方</label>
+        <select id="dSplitMode"><option value="items">プログラムの項目で分ける</option><option value="weekend">公開講演と「塔」研究に分ける</option><option value="auto">話題ごとに見出しを付けて分ける</option></select>
+        <div id="dSplitItemsBox"><label class="f" for="dSplitItems">分ける項目（1行に1つ。順番どおりに）</label><textarea id="dSplitItems" style="min-height:7em"></textarea></div>
+        <div class="row" style="margin-top:8px"><button id="dSplitGo" class="primary">分割の位置を探す</button></div>
+        <div id="dSplitMsg" class="hint"></div><div id="dSplitPrev"></div>
+        <div class="hint">文字起こしの文字だけをGeminiに送り、区切りの位置を探します（目安です）。確認して直してから確定できます。要約は分けたあとに作り直してください。</div>
+      </details>
       <div class="row" style="margin-top:8px"><button id="dRetrans">録音から文字起こしする（行事全体）</button><label class="chk" style="padding:0"><input type="checkbox" id="dDiar"> 話者を分ける</label></div>
       <div class="row" style="margin-top:8px"><button id="dSpeakers">話者に名前を割り当てる…</button></div>
       <div id="spkPanel" class="card sub"></div>
@@ -1354,10 +1364,26 @@ var SCR = (function () {
     var gI = el('input'); gI.type = 'text'; gI.value = o.group; gI.placeholder = 'グループ（例：2）'; gI.className = 'mg'; gI.setAttribute('aria-label', 'グループ');
     var rl = el('select'); rl.className = 'mr'; rl.setAttribute('aria-label', '役割');
     [['', '役割'], ['責任者', '責任者'], ['補佐', '補佐']].forEach(function (a) { var x = el('option', null, a[1]); x.value = a[0]; rl.appendChild(x); }); rl.value = o.role;
-    var d = el('button', null, '削除'); d.onclick = function () { r.remove(); };
-    r.appendChild(i); r.appendChild(s); r.appendChild(gI); r.appendChild(rl); r.appendChild(d); $('memRows').appendChild(r); return i;
+    var d = el('button', null, '削除'); d.onclick = function () { r.remove(); memCount(); };
+    var ck = el('input'); ck.type = 'checkbox'; ck.className = 'mk'; ck.setAttribute('aria-label', '選ぶ'); ck.style.cssText = 'flex:0 0 auto;width:22px;height:22px'; ck.onchange = memCount;
+    r.appendChild(ck); r.appendChild(i); r.appendChild(s); r.appendChild(gI); r.appendChild(rl); r.appendChild(d); $('memRows').appendChild(r); return i;
   }
-  function listMem(arr) { $('memRows').innerHTML = ''; (arr || []).forEach(function (x) { addMemRow(x); }); }
+  var memUndo = null;
+  function memRowsAll() { return Array.prototype.slice.call($('memRows').querySelectorAll('.mrow')); }
+  function memCount() { var n = memRowsAll().length, k = memRowsAll().filter(function (r) { return r.querySelector('.mk').checked; }).length; $('memSelMsg').textContent = n + '人' + (k ? '（' + k + '人を選んでいます）' : ''); }
+  function memSnap() { return memRowsAll().map(function (r) { return { name: r.querySelector('.mn').value, sex: r.querySelector('.ms').value, group: r.querySelector('.mg').value, role: r.querySelector('.mr').value }; }); }
+  function memDelete(rows, what) {
+    if (!rows.length) { $('memSelMsg').textContent = '削除する人を選んでください'; return; }
+    if (!window.confirm(what + '（' + rows.length + '人）を画面から削除します。\n「保存」を押すまでは確定しません。続けますか？')) return;
+    memUndo = memSnap(); rows.forEach(function (r) { r.remove(); });
+    $('btnMemUndo').style.display = ''; memCount(); $('memSelMsg').textContent += '　' + rows.length + '人を削除しました。「保存」で確定します';
+  }
+  $('btnMemAll').onclick = function () { var rs = memRowsAll(), all = rs.length && rs.every(function (r) { return r.querySelector('.mk').checked; }); rs.forEach(function (r) { r.querySelector('.mk').checked = !all; }); memCount(); };
+  $('btnMemNoSex').onclick = function () { memRowsAll().forEach(function (r) { r.querySelector('.mk').checked = !r.querySelector('.ms').value; }); memCount(); };
+  $('btnMemDelSel').onclick = function () { memDelete(memRowsAll().filter(function (r) { return r.querySelector('.mk').checked; }), '選んだ人'); };
+  $('btnMemDelAll').onclick = function () { memDelete(memRowsAll(), '全員'); };
+  $('btnMemUndo').onclick = function () { if (!memUndo) return; $('memRows').innerHTML = ''; memUndo.forEach(function (o) { addMemRow(o); }); memUndo = null; $('btnMemUndo').style.display = 'none'; memCount(); };
+  function listMem(arr) { $('memRows').innerHTML = ''; (arr || []).forEach(function (x) { addMemRow(x); }); memUndo = null; $('btnMemUndo').style.display = 'none'; memCount(); }
   function readMem() {
     var seen = {}, out = [];
     Array.prototype.forEach.call($('memRows').querySelectorAll('.mrow'), function (r) {
@@ -3679,6 +3705,85 @@ var SCR = (function () {
     }
     $('dRetrans').disabled = false;
   };
+
+  // ---------- 文字起こしの分割 ----------
+  function splitItemsFor(mode) {
+    if (mode === 'weekend') {
+      var tt = '', wt = '';
+      (dSes.talks || []).forEach(function (t) { if (/塔/.test(t.title || '')) wt = wt || t.title; else if (/公開講演|講演/.test(t.title || '')) tt = tt || t.title; });
+      return [tt || ('公開講演：' + (dTalk && /公開講演/.test(dTalk.title || '') ? dTalk.title.replace(/^公開講演：/, '') : '')), wt || '「塔」研究'].join('\n');
+    }
+    if (mode === 'items') {
+      var g = (settings.programs || []).filter(function (x) { return x.id === dSes.progId; })[0], txt = '';
+      if (g) txt = weekSlice(g.text, dSes.date) || g.text;
+      var its = txt ? progItems(txt).filter(function (x) { return !x.head && !x.sub; }).map(function (x) { return x.label; }) : [];
+      if (!its.length && (dSes.talks || []).length > 1) its = dSes.talks.map(function (t) { return t.title; });
+      return its.join('\n');
+    }
+    return '';
+  }
+  function splitFill() { var m = $('dSplitMode').value; $('dSplitItemsBox').style.display = m === 'auto' ? 'none' : ''; $('dSplitItems').value = splitItemsFor(m); $('dSplitPrev').innerHTML = ''; }
+  $('dSplitMode').onchange = splitFill;
+  $('dSplitBox').addEventListener('toggle', function () { if ($('dSplitBox').open && dSes) splitFill(); });
+  function lineMs(l) { var m = /^\[(\d+):(\d{2}):(\d{2})\]/.exec(l); return m ? ((+m[1]) * 3600 + (+m[2]) * 60 + (+m[3])) * 1000 : null; }
+  $('dSplitGo').onclick = async function () {
+    if (!dSes || !dTalk) return;
+    var msg = $('dSplitMsg'), mode = $('dSplitMode').value;
+    var lines = String(dTalk.transcript || '').split('\n');
+    var items = $('dSplitItems').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (lines.join('').trim() === '') { msg.textContent = '文字起こしがありません'; return; }
+    if (mode !== 'auto' && items.length < 2) { msg.textContent = '分ける項目を2つ以上入れてください'; return; }
+    var send = [], size = 0;
+    lines.forEach(function (l, i) { var s = l.replace(/^\[(\d+:\d{2}:\d{2})\]\s*/, '$1 ').slice(0, 60); if (!s.trim()) return; send.push((i + 1) + '|' + s); size += s.length; });
+    if (size > 400000) { msg.textContent = '文字起こしが長すぎます（40万字まで）'; return; }
+    $('dSplitGo').disabled = true; msg.textContent = '区切りの位置を探しています…（1〜2分かかることがあります）'; $('dSplitPrev').innerHTML = '';
+    try {
+      var res = await api('splitTranscript', { lines: send, items: items, mode: mode, title: dTalk.title || '' }, 1);
+      var pts = (Array.isArray(res) ? res : []).filter(function (p) { return p && +p.line >= 1 && +p.line <= lines.length; }).map(function (p) { return { line: +p.line, title: String(p.title || '').trim() }; }).sort(function (a, b) { return a.line - b.line; });
+      var seen = {}; pts = pts.filter(function (p) { if (seen[p.line]) return false; seen[p.line] = 1; return true; });
+      if (!pts.length) { msg.textContent = '区切りが見つかりませんでした'; $('dSplitGo').disabled = false; return; }
+      if (pts[0].line > 1) pts.unshift({ line: 1, title: dTalk.title || '' });
+      showSplitPreview(pts, lines);
+      msg.textContent = pts.length + '個に分けられます。題名を直して、不要な区切りのチェックを外し、「この内容で分ける」を押してください。';
+    } catch (e) { msg.textContent = '分割に失敗: ' + e.message; }
+    $('dSplitGo').disabled = false;
+  };
+  function showSplitPreview(pts, lines) {
+    var box = $('dSplitPrev'); box.innerHTML = '';
+    var rows = [];
+    pts.forEach(function (p, i) {
+      var r = el('div', 'drow'), c = el('input'); c.type = 'checkbox'; c.checked = true; if (i === 0) c.disabled = true;
+      var tm = el('span', 'hint', (/^\[(\d+:\d{2}:\d{2})\]/.exec(lines[p.line - 1] || '') || [0, '先頭'])[1]); tm.style.minWidth = '4.5em';
+      var t = el('input'); t.type = 'text'; t.value = p.title; t.setAttribute('aria-label', '題名');
+      var sn = el('div', 'hint', (lines[p.line - 1] || '').replace(/^\[[^\]]*\]\s*/, '').slice(0, 40));
+      r.appendChild(c); r.appendChild(tm); r.appendChild(t); box.appendChild(r); box.appendChild(sn);
+      rows.push({ c: c, t: t, line: p.line });
+    });
+    var ok = el('button', 'primary', 'この内容で分ける'); ok.style.marginTop = '8px';
+    ok.onclick = async function () {
+      var use = rows.filter(function (x) { return x.c.checked; }); if (!use.length) return;
+      use[0].line = 1;
+      ok.disabled = true; $('dSplitMsg').textContent = '保存中…';
+      try {
+        var maxN = 0; dSes.talks.forEach(function (t) { var m = /^t(\d+)$/.exec(t.id); if (m && +m[1] > maxN) maxN = +m[1]; });
+        var idx = dSes.talks.indexOf(dTalk), made = [];
+        use.forEach(function (u, k) {
+          var end = k + 1 < use.length ? use[k + 1].line - 1 : lines.length;
+          var text = lines.slice(u.line - 1, end).join('\n').replace(/\n+$/, '') + '\n';
+          if (k === 0) { dTalk.transcript = text; dTalk.title = u.t.value.trim() || dTalk.title; dTalk.summary = ''; dTalk.sumPos = 0; dTalk.transcriptRaw = null; return; }
+          var first = lines.slice(u.line - 1, end).map(lineMs).filter(function (x) { return x != null; })[0];
+          made.push({ id: 't' + (++maxN), title: u.t.value.trim() || '（無題）', cong: dTalk.cong || '', speaker: '', startMs: first == null ? null : first, transcript: text, summary: '', note: '', tags: [], refs: [], status: '未整理', sumPos: 0 });
+        });
+        Array.prototype.splice.apply(dSes.talks, [idx + 1, 0].concat(made));
+        $('dTrans').value = dTalk.transcript; $('dTitle').value = dTalk.title; fillRead();
+        var copy = JSON.parse(JSON.stringify(dSes)); delete copy.audioUrl;
+        await api('saveSession', { session: copy }, 1);
+        $('dSplitMsg').textContent = use.length + '個に分けて保存しました。一覧に反映されます';
+        box.innerHTML = ''; loadIndex();
+      } catch (e) { $('dSplitMsg').textContent = '保存に失敗: ' + e.message; ok.disabled = false; }
+    };
+    box.appendChild(ok);
+  }
   $('dCopy').onclick = function () {
     if (!dTalk) return; readDetail();
     var ct = talkText(dSes, dTalk);
