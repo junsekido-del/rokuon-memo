@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.35</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.36</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -509,7 +509,14 @@ input,textarea{-webkit-text-security:none}
     <label class="f" for="schCong">自分の会衆名（公開講演の予定表のとき、全講演に自動で入れます。週中の集会では使いません）</label>
     <input type="text" id="schCong" list="dlCong">
     <div class="hint">巡回訪問の予定表：1行目に「巡回監督｜名前」、以降は「日付｜会合の種類｜担当者」を1行に1件（例：2026-11-17｜野外奉仕のための集まり｜山田 太郎）。会合の種類は 野外奉仕のための集まり／週中の集会／公開講演／奉仕の話／その他 のどれかを書きます。</div>
-    <label class="f" for="schText">予定（1行に1件：日付｜タイトル｜講演者｜司会者｜朗読者。取り込み後に自由に直せます）</label>
+    <label class="chk"><input type="checkbox" id="schShowPast"> 過去の予定表・過去の日付も表示する（ふだんは隠します）</label>
+    <div class="row"><button id="btnSchMerge">同じ名前の予定表をまとめる</button><span id="schMergeMsg" class="hint"></span></div>
+    <details id="schTblBox" style="margin-top:10px"><summary>一覧表で見る・直す（公開講演の予定表）</summary>
+      <div class="hint">講演のタイトルや講演者が変わったときは、ここで直して「保存」を押します。No.は録音の画面には出ません。</div>
+      <div id="schTbl" style="overflow-x:auto"></div>
+      <div class="row" style="margin-top:8px"><button id="btnSchRowAdd">＋ 行を追加</button></div>
+    </details>
+    <label class="f" for="schText">予定（1行に1件：日付｜タイトル｜講演者｜司会者｜朗読者｜会衆｜「塔」司会｜No.。取り込み後に自由に直せます）</label>
     <textarea id="schText" style="min-height:14em" placeholder="2026-12-06｜講演のタイトル｜山田 太郎｜鈴木 一郎｜佐藤 次郎"></textarea>
     <button id="btnSchSave" class="primary">保存</button>
   </div>
@@ -1109,7 +1116,7 @@ var SCR = (function () {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p[0] || '')) return;
       if (sc && sc.type === '野外奉仕のための集まり') { var ch = p[1] || p[3] || p[2] || ''; out.push({ date: p[0], title: '野外奉仕のための集まり', speaker: ch, chair: ch, reader: '', cong: '', conductor: '' }); return; }
       if (sc && sc.type === '巡回訪問') { out.push({ date: p[0], title: p[1] || '', speaker: p[2] || '', chair: '', reader: '', cong: '', conductor: '', meet: p[1] || '' }); return; }
-      out.push({ date: p[0], title: p[1] || '', speaker: p[2] || '', chair: p[3] || '', reader: p[4] || '', cong: p[5] || '', conductor: p[6] || '' });
+      out.push({ date: p[0], title: p[1] || '', speaker: p[2] || '', chair: p[3] || '', reader: p[4] || '', cong: p[5] || '', conductor: p[6] || '', no: p[7] || '' });
     });
     return out;
   }
@@ -1124,14 +1131,9 @@ var SCR = (function () {
   function mdText(d) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? (+m[2]) + '月' + (+m[3]) + 'の日'.slice(0, 0) + '日' : ''; }
   function fillSchSelects() {
     var all = settings.schedules || [];
-    [['schSel', '（新規作成）']].forEach(function (p) {
-      var sel = $(p[0]), keep = sel.value; sel.innerHTML = '';
-      var o = el('option', null, p[1]); o.value = ''; sel.appendChild(o);
-      all.forEach(function (g) { var x = el('option', null, tidyProgName(g.name, g.text)); x.value = g.id; sel.appendChild(x); });
-      sel.value = keep; if (sel.selectedIndex < 0) sel.value = '';
-    });
+    schSelFill();
     var kind = $('sesKind').value, ty = KTYPE[kind], t = todayStr();
-    var list = (ty && !isOther()) ? all.filter(function (g) { return g.type === ty; }) : [];
+    var list = (ty && !isOther()) ? all.filter(function (g) { return g.type === ty && (schShowPast || !schIsPast(g)); }) : [];
     var s2 = $('sesSch'), keep2 = s2.value; s2.innerHTML = '';
     var n = el('option', null, '（予定表を使わない）'); n.value = ''; s2.appendChild(n);
     list.forEach(function (g) { var x = el('option', null, g.name); x.value = g.id; s2.appendChild(x); });
@@ -1284,18 +1286,110 @@ var SCR = (function () {
   $('schSel').onchange = function () {
     var g = findSch($('schSel').value);
     $('schName').value = g ? g.name : ''; $('schType').value = g ? g.type : '週末の公開講演';
-    $('schCong').value = g ? (g.cong || '') : (settings.ownCong || ''); $('schText').value = g ? g.text : ''; $('schMsg').textContent = '';
+    $('schCong').value = g ? (g.cong || '') : (settings.ownCong || ''); $('schText').value = g ? g.text : ''; $('schMsg').textContent = ''; schTblRender();
   };
+
+  // ---------- 予定表：過去を隠す／まとめる／一覧表で直す ----------
+  var schShowPast = lsGet('rm_showpast', '') === '1';
+  function schLast(g) { var m = ''; schItems(g).forEach(function (it) { if (it.date > m) m = it.date; }); return m; }
+  function schIsPast(g) { var l = schLast(g); return !!l && l < todayStr(); }
+  function schKey(type, p) { return type === '週末の公開講演' ? p[0] : p[0] + '|' + (p[1] || ''); }
+  function schParse(text) {
+    var rows = [];
+    String(text || '').split('\n').forEach(function (line) {
+      if (!line.trim()) return;
+      var p = line.split(/[｜|\t]/).map(function (x) { return x.trim(); });
+      if (/^\d{4}-\d{2}-\d{2}$/.test(p[0] || '')) { while (p.length < 8) p.push(''); rows.push({ p: p.slice(0, 8) }); } else rows.push({ raw: line });
+    });
+    return rows;
+  }
+  function schJoin(rows) {
+    var head = [], body = [];
+    rows.forEach(function (r) { if (r.raw != null) head.push(r.raw); else body.push(r.p); });
+    body.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+    return head.concat(body.map(function (p) { return p.join('｜').replace(/｜+$/, ''); })).join('\n');
+  }
+  function schMergeText(oldText, newText, type) {
+    var rows = schParse(oldText), idx = {};
+    rows.forEach(function (r, i) { if (r.p) idx[schKey(type, r.p)] = i; });
+    schParse(newText).forEach(function (r) {
+      if (r.raw != null) { if (!rows.some(function (x) { return x.raw === r.raw; })) rows.unshift(r); return; }
+      var k = schKey(type, r.p); if (k in idx) rows[idx[k]] = r; else { idx[k] = rows.length; rows.push(r); }
+    });
+    return schJoin(rows);
+  }
+  function schSelFill() {      // 過去の予定表は、ふだんは隠す
+    var all = settings.schedules || [], sel = $('schSel'), keep = sel.value; sel.innerHTML = '';
+    var o = el('option', null, '（新規作成）'); o.value = ''; sel.appendChild(o);
+    var hidden = 0;
+    all.forEach(function (g) {
+      if (!schShowPast && schIsPast(g) && g.id !== keep) { hidden++; return; }
+      var x = el('option', null, tidyProgName(g.name, g.text) + (schIsPast(g) ? '（過去）' : '')); x.value = g.id; sel.appendChild(x);
+    });
+    sel.value = keep; if (sel.selectedIndex < 0) sel.value = '';
+    $('schMergeMsg').textContent = hidden ? '過去の予定表を' + hidden + '件隠しています' : '';
+  }
+  $('schShowPast').checked = schShowPast;
+  $('schShowPast').onchange = function () { schShowPast = $('schShowPast').checked; lsSet('rm_showpast', schShowPast ? '1' : ''); schSelFill(); schTblRender(); };
+  $('btnSchMerge').onclick = function () {
+    var groups = {}, order = [];
+    (settings.schedules || []).forEach(function (g) { var k = g.type + '|' + nrm(g.name) + '|' + nrm(g.cong || ''); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(g); });
+    var n = 0, drop = [];
+    order.forEach(function (k) {
+      var gs = groups[k]; if (gs.length < 2) return;
+      var base = gs[0]; gs.slice(1).forEach(function (g) { base.text = schMergeText(base.text, g.text, base.type); drop.push(g.id); n++; });
+    });
+    if (!n) { $('schMergeMsg').textContent = 'まとめる予定表はありません'; return; }
+    settings.schedules = settings.schedules.filter(function (g) { return drop.indexOf(g.id) < 0; });
+    saveSettings($('schMergeMsg'), n + '件を、同じ名前の予定表にまとめました').then(function () { fillSchSelects(); schSelFill(); });
+  };
+  var SCOL = [['日付', 0, 'date', 130], ['No.', 7, 'text', 56], ['講演のタイトル', 1, 'text', 220], ['講演者', 2, 'text', 130], ['司会者', 3, 'text', 110], ['「塔」朗読', 4, 'text', 110], ['会衆', 5, 'text', 110], ['「塔」司会', 6, 'text', 110]];
+  function schTblRender() {
+    var box = $('schTbl'); if (!box) return; box.innerHTML = '';
+    if ($('schType').value !== '週末の公開講演') { box.appendChild(el('div', 'hint', 'この種類の予定表は、下の入力欄で直します（一覧表は公開講演の予定表で使えます）')); $('btnSchRowAdd').style.display = 'none'; return; }
+    $('btnSchRowAdd').style.display = '';
+    var rows = schParse($('schText').value), t = todayStr(), tb = el('table'); tb.style.cssText = 'border-collapse:collapse;min-width:900px';
+    var hd = el('tr'); SCOL.forEach(function (c) { var th = el('th', null, c[0]); th.style.cssText = 'text-align:left;font-size:13px;color:var(--sub);padding:2px 4px'; hd.appendChild(th); }); hd.appendChild(el('th')); tb.appendChild(hd);
+    var shown = 0;
+    rows.forEach(function (r) {
+      if (!r.p || (!schShowPast && r.p[0] < t)) return;
+      shown++;
+      var tr = el('tr');
+      SCOL.forEach(function (c) {
+        var td = el('td'), i = el('input'); i.type = c[2]; i.value = r.p[c[1]]; i.setAttribute('aria-label', c[0]); i.style.cssText = 'width:' + c[3] + 'px;min-height:40px;font-size:15px;padding:4px 6px';
+        i.oninput = function () { r.p[c[1]] = i.value.replace(/[｜|\n]/g, ' ').trim(); $('schText').value = schJoin(rows); };
+        td.appendChild(i); tr.appendChild(td);
+      });
+      var td2 = el('td'), d = el('button', null, '削除'); d.type = 'button'; d.style.minHeight = '40px';
+      d.onclick = function () { rows.splice(rows.indexOf(r), 1); $('schText').value = schJoin(rows); schTblRender(); };
+      td2.appendChild(d); tr.appendChild(td2); tb.appendChild(tr);
+    });
+    box.appendChild(tb);
+    if (!shown) box.appendChild(el('div', 'hint', schShowPast ? '行がありません' : '今日以降の予定がありません（過去の日付は「過去の予定表・過去の日付も表示する」で出せます）'));
+  }
+  $('btnSchRowAdd').onclick = function () {
+    var rows = schParse($('schText').value), last = rows.filter(function (r) { return r.p; }).map(function (r) { return r.p[0]; }).sort().pop() || todayStr();
+    var d = new Date(last + 'T00:00:00'); d.setDate(d.getDate() + 7); var ds = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    rows.push({ p: [ds, '', '', '', '', '', '', ''] }); $('schText').value = schJoin(rows); schTblRender();
+  };
+  $('schText').addEventListener('input', schTblRender);
+  $('schType').addEventListener('change', schTblRender);
+  $('schTblBox').addEventListener('toggle', schTblRender);
   $('btnSchSave').onclick = function () {
     var name = $('schName').value.trim(), text = $('schText').value;
     if (!name) { $('schMsg').textContent = '名前を入れてください'; return; }
     if (!schItems({ text: text }).length) { $('schMsg').textContent = '日付（2026-12-06 の形）で始まる行がありません'; return; }
     var cong = $('schCong').value.trim(), g = findSch($('schSel').value);
-    if (g) { g.name = name; g.text = text; g.type = $('schType').value; g.cong = cong; }
+    if (!g) {      // 同じ名前・同じ種類の予定表があれば、そこにまとめる
+      var same = (settings.schedules || []).filter(function (x) { return x.type === $('schType').value && nrm(x.name) === nrm(name); })[0];
+      if (same && window.confirm('「' + same.name + '」という同じ予定表がすでにあります。\nそこにまとめて登録しますか？\n（同じ日付の行は新しい内容に置き換わります）')) { same.text = schMergeText(same.text, text, same.type); same.cong = cong || same.cong; g = same; }
+    }
+    if (g && g.text !== text && g.id === $('schSel').value) { g.name = name; g.text = text; g.type = $('schType').value; g.cong = cong; }
+    else if (g) { g.name = name; g.type = $('schType').value; g.cong = cong || g.cong; }
     else { g = { id: 's' + Date.now(), name: name, text: text, type: $('schType').value, cong: cong }; settings.schedules.push(g); }
     if (cong) settings.ownCong = cong;
     $('schMsg').textContent = '保存中…';
-    saveSettings($('schMsg'), '保存しました（' + schItems(g).length + '件）').then(function () { fillSchSelects(); $('schSel').value = g.id; if (cong) noteNames(cong, ''); });
+    saveSettings($('schMsg'), '保存しました（' + schItems(g).length + '件）').then(function () { fillSchSelects(); schSelFill(); $('schSel').value = g.id; $('schText').value = g.text; schTblRender(); if (cong) noteNames(cong, ''); });
   };
   $('btnSchDel').onclick = function () {
     var id = $('schSel').value; if (!id) return;
@@ -1311,7 +1405,7 @@ var SCR = (function () {
       var buf = await f.arrayBuffer();
       var items = await api('parseSchedule', { pdf: b64(new Uint8Array(buf)), year: new Date().getFullYear(), type: $('schType').value });
       var lines = items.filter(function (it) { return /^\d{4}-\d{2}-\d{2}$/.test(it.date || ''); }).map(function (it) {
-        return [it.date, it.title, it.speaker, it.chair, it.reader, it.cong, it.conductor].map(function (x) { return String(x || '').replace(/[｜|\n]/g, ' ').trim(); }).join('｜');
+        return [it.date, it.title, it.speaker, it.chair, it.reader, it.cong, it.conductor, it.no].map(function (x) { return String(x || '').replace(/[｜|\n]/g, ' ').trim(); }).join('｜');
       });
       $('schSel').value = ''; $('schName').value = f.name.replace(/\.pdf$/i, ''); $('schText').value = lines.join('\n');
       if (!$('schCong').value) $('schCong').value = settings.ownCong || '';
