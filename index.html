@@ -281,6 +281,14 @@ input,textarea{-webkit-text-security:none}
 .mrow .mn{flex:1 1 100%;min-width:0}
 .mrow .ms{flex:1 1 90px}.mrow .mg{flex:1 1 110px;min-width:90px}.mrow .mr{flex:1 1 100px}
 .mrow button{flex:0 0 auto}
+.rvrow{flex-wrap:wrap;gap:6px;padding:8px 0;border-bottom:1px solid var(--edge);align-items:center}
+.rvrow input[type=checkbox]{flex:0 0 26px;width:26px;height:26px;min-width:26px}
+.rvrow .mn{flex:1 1 55%;min-width:150px}
+.rvrow .mg{flex:0 0 84px;width:84px;min-width:70px}
+.rvrow .mr{flex:0 0 96px;width:96px;min-width:80px;padding-left:8px;padding-right:8px}
+.rvrow .sexbtns{flex:0 0 auto}
+.rvrow .sexbtns button{padding:6px 12px;min-height:40px}
+.rvrow .hint{flex:0 0 auto}
 /* ---- v10.5 ---- */
 .backconf{margin-bottom:10px;min-height:46px;font-size:18px;border-radius:23px;padding:0 20px}
 .bigbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
@@ -437,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.30</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.31</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnImp">音声ファイルを取り込む</button>
