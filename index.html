@@ -445,9 +445,10 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.33</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.35</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
+    <button id="btnLight">保存した音を軽くする（全件）</button>
     <button id="btnImp">音声ファイルを取り込む</button>
     <button id="btnVid">動画を取り込む</button>
     <label class="chk" style="padding:4px 12px"><input type="checkbox" id="vidScene"> 場面説明も付ける（画像も送るので少し高め）</label>
@@ -1904,6 +1905,71 @@ var SCR = (function () {
     else { newTalk(''); $('tTitle').focus(); }
   };
 
+/*FLAC-BEGIN*/
+  function flacEncode(pcm, sr) {      // 16bit・モノラルの音を、そのままの音質で小さく保存する（FLAC）
+    var BS = 4096, out = [], total = pcm.length;
+    function crc8(a) { var c = 0; for (var i = 0; i < a.length; i++) { c ^= a[i]; for (var k = 0; k < 8; k++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; }
+    var T16 = null;
+    function crc16(a) {
+      if (!T16) { T16 = new Uint16Array(256); for (var n = 0; n < 256; n++) { var c = n << 8; for (var k = 0; k < 8; k++) c = (c & 0x8000) ? ((c << 1) ^ 0x8005) & 0xFFFF : (c << 1) & 0xFFFF; T16[n] = c; } }
+      var c = 0; for (var i = 0; i < a.length; i++) c = ((c << 8) & 0xFFFF) ^ T16[((c >> 8) ^ a[i]) & 255]; return c;
+    }
+    var si = new Uint8Array(4 + 4 + 34), dv = new DataView(si.buffer);
+    si.set([0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 34], 0);
+    dv.setUint16(8, BS); dv.setUint16(10, BS);
+    si[18] = sr >> 12; si[19] = (sr >> 4) & 255; si[20] = ((sr & 15) << 4) | (0 << 1) | (15 >> 4); si[21] = ((15 & 15) << 4) | (Math.floor(total / 4294967296) & 15);
+    dv.setUint32(22, total >>> 0);
+    out.push(si);
+    var frameNo = 0;
+    for (var pos = 0; pos < total; pos += BS, frameNo++) {
+      var n = Math.min(BS, total - pos), x = pcm.subarray(pos, pos + n);
+      var bytes = [], cur = 0, nb = 0;
+      var wr = function (v, bits) { cur = (cur << bits) | v; nb += bits; while (nb >= 8) { bytes.push((cur >>> (nb - 8)) & 255); nb -= 8; } cur &= (1 << nb) - 1; };
+      // 予測の次数（0〜2）を選ぶ
+      var best = 0, bestSum = Infinity;
+      for (var k = 0; k <= 2 && n > 2; k++) {
+        var s = 0;
+        for (var i = 2; i < n; i++) { var e = k === 0 ? x[i] : k === 1 ? x[i] - x[i - 1] : x[i] - 2 * x[i - 1] + x[i - 2]; s += e < 0 ? -e : e; }
+        if (s < bestSum) { bestSum = s; best = k; }
+      }
+      var ord = n > 2 ? best : 0;
+      var po = (n === BS) ? 4 : 0, parts = 1 << po, per = n >> po;
+      wr((8 + ord) << 1, 8);
+      for (var w = 0; w < ord; w++) wr(x[w] & 0xFFFF, 16);
+      wr(0, 2); wr(po, 4);
+      for (var p = 0; p < parts; p++) {
+        var a = p * per + (p === 0 ? ord : 0), b = (p + 1) * per;
+        var res = new Int32Array(b - a), sum = 0;
+        for (var i2 = a; i2 < b; i2++) { var e2 = ord === 0 ? x[i2] : ord === 1 ? x[i2] - x[i2 - 1] : x[i2] - 2 * x[i2 - 1] + x[i2 - 2]; var u = e2 >= 0 ? e2 * 2 : -e2 * 2 - 1; res[i2 - a] = u; sum += u; }
+        var cnt = Math.max(1, res.length), rk = 0; while (rk < 14 && (cnt << rk) < sum) rk++;
+        wr(rk, 4);
+        for (var j = 0; j < res.length; j++) {
+          var q = Math.floor(res[j] / (1 << rk)), low = res[j] % (1 << rk);
+          while (q >= 24) { wr(0, 24); q -= 24; }
+          wr(1, q + 1);
+          if (rk) wr(low, rk);
+        }
+      }
+      if (nb) wr(0, 8 - nb);
+      var hdr = [0xFF, 0xF8, ((n === BS ? 12 : 7) << 4), 0x08];
+      if (frameNo < 128) hdr.push(frameNo); else if (frameNo < 2048) hdr.push(0xC0 | (frameNo >> 6), 0x80 | (frameNo & 63)); else if (frameNo < 65536) hdr.push(0xE0 | (frameNo >> 12), 0x80 | ((frameNo >> 6) & 63), 0x80 | (frameNo & 63)); else hdr.push(0xF0 | (frameNo >> 18), 0x80 | ((frameNo >> 12) & 63), 0x80 | ((frameNo >> 6) & 63), 0x80 | (frameNo & 63));
+      if (n !== BS) hdr.push((n - 1) >> 8, (n - 1) & 255);
+      hdr.push(crc8(hdr));
+      var fr = new Uint8Array(hdr.length + bytes.length + 2);
+      fr.set(hdr, 0); fr.set(bytes, hdr.length);
+      var c16 = crc16(fr.subarray(0, fr.length - 2)); fr[fr.length - 2] = c16 >> 8; fr[fr.length - 1] = c16 & 255;
+      out.push(fr);
+    }
+    var len = 0; out.forEach(function (o) { len += o.length; });
+    var all = new Uint8Array(len), o2 = 0; out.forEach(function (o) { all.set(o, o2); o2 += o.length; });
+    return all;
+  }
+  function wavToFlac(wav) {      // toWav() が作る16kHz・16bit・モノラルのWAVを、FLACにする
+    var dv = new DataView(wav.buffer, wav.byteOffset, wav.byteLength), n = (wav.byteLength - 44) >> 1, pcm = new Int16Array(n);
+    for (var i = 0; i < n; i++) pcm[i] = dv.getInt16(44 + i * 2, true);
+    return flacEncode(pcm, dv.getUint32(24, true) || 16000);
+  }
+/*FLAC-END*/
   // 音声 → 16kHz WAV
   function toWav(list, total, sr) {
     var flat = new Float32Array(total), o = 0;
@@ -2434,23 +2500,29 @@ var SCR = (function () {
       if (wide()) loadIndex();
     });
   }
-  (function () {      // 入力の大きさ（細かく調整）
-    var bar = $('vuBox') && $('vuBox').parentNode; if (!bar) return;
-    var row = document.createElement('div'); row.id = 'gainRow'; row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 14px;font-size:14px;color:var(--sub)';
-    row.innerHTML = '<span>入力の大きさ</span><button type="button" id="gainDn" style="min-height:34px;padding:0 12px">−</button><input type="range" id="gainRg" min="0.5" max="8" step="0.1" style="flex:1;min-width:120px"><button type="button" id="gainUp" style="min-height:34px;padding:0 12px">＋</button><span id="gainVal" style="min-width:3.2em">×1.0</span><button type="button" id="gainRs" style="min-height:34px;padding:0 10px">等倍</button>';
-    bar.parentNode.insertBefore(row, bar.nextSibling);
-    function setG(v) {
-      v = Math.round(Math.min(8, Math.max(0.5, v)) * 10) / 10; micGain = v;
-      $('gainRg').value = v; $('gainVal').textContent = '×' + v.toFixed(1);
-      if (gainNode) { try { gainNode.gain.value = v; } catch (e) {} }
-      try { localStorage.setItem('rm_gain', String(v)); } catch (e) {}
-    }
-    $('gainRg').oninput = function () { setG(parseFloat($('gainRg').value)); };
-    $('gainDn').onclick = function () { setG(micGain - 0.1); };
-    $('gainUp').onclick = function () { setG(micGain + 0.1); };
-    $('gainRs').onclick = function () { setG(1); };
-    setG(micGain);
-  })();
+  var tGain = null, gainUis = [];
+  function setGain(v) {
+    v = Math.round(Math.min(8, Math.max(0.5, v)) * 10) / 10; micGain = v;
+    gainUis.forEach(function (u) { u.rg.value = v; u.val.textContent = '×' + v.toFixed(1); });
+    if (gainNode) { try { gainNode.gain.value = v; } catch (e) {} }
+    if (tGain) { try { tGain.gain.value = v; } catch (e) {} }
+    try { localStorage.setItem('rm_gain', String(v)); } catch (e) {}
+  }
+  function buildGainRow(afterEl, pad2, idp) {      // 入力の大きさ（細かく調整）。録音中の画面と、録音の準備の画面に出す
+    if (!afterEl) return;
+    var row = document.createElement('div'); row.className = 'gainRow'; row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px ' + pad2 + 'px;font-size:14px;color:var(--sub);flex-wrap:wrap';
+    row.innerHTML = '<span>入力の大きさ</span><button type="button" class="gDn" style="min-height:34px;padding:0 12px">−</button><input type="range" class="gRg" min="0.5" max="8" step="0.1" style="flex:1;min-width:120px"><button type="button" class="gUp" style="min-height:34px;padding:0 12px">＋</button><span class="gVal" style="min-width:3.2em">×1.0</span><button type="button" class="gRs" style="min-height:34px;padding:0 10px">等倍</button>';
+    afterEl.parentNode.insertBefore(row, afterEl.nextSibling);
+    var ui = { rg: row.querySelector('.gRg'), val: row.querySelector('.gVal') }; gainUis.push(ui);
+    ui.rg.id = idp + 'Rg'; ui.val.id = idp + 'Val'; row.querySelector('.gDn').id = idp + 'Dn'; row.querySelector('.gUp').id = idp + 'Up'; row.querySelector('.gRs').id = idp + 'Rs';
+    ui.rg.oninput = function () { setGain(parseFloat(ui.rg.value)); };
+    row.querySelector('.gDn').onclick = function () { setGain(micGain - 0.1); };
+    row.querySelector('.gUp').onclick = function () { setGain(micGain + 0.1); };
+    row.querySelector('.gRs').onclick = function () { setGain(1); };
+  }
+  buildGainRow($('vuBox') && $('vuBox').parentNode, 14, 'gain');
+  buildGainRow($('btnMicTest') && $('btnMicTest').parentNode, 0, 'tgain');
+  setGain(micGain);
   function setVu(barId, msgId, pk, off) {
     var bar = $(barId), msg = $(msgId), lv = off ? 0 : Math.min(1, Math.pow(pk, 0.5) * 1.1);
     bar.style.width = (lv * 100) + '%';
@@ -2478,7 +2550,7 @@ var SCR = (function () {
   function stopMicTest() {
     clearInterval(tTimer); clearTimeout(tStop); tTimer = null;
     if (tStream) tStream.getTracks().forEach(function (t) { t.stop(); }); tStream = null;
-    try { if (tCtx) tCtx.close(); } catch (e) {} tCtx = null;
+    try { if (tCtx) tCtx.close(); } catch (e) {} tCtx = null; tGain = null;
     $('vuTestBox').classList.remove('testing'); setVu('vuTest', 'micMsg', 0, true); $('btnMicTest').textContent = '🎤 マイクのテスト';
   }
   $('btnMicTest').onclick = async function () {
@@ -2486,9 +2558,9 @@ var SCR = (function () {
     try { tStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
     catch (e) { $('micMsg').textContent = 'マイクを使用できません: ' + e.message; return; }
     var AC = window.AudioContext || window.webkitAudioContext; tCtx = new AC();
-    var an = tCtx.createAnalyser(); an.fftSize = 1024; tCtx.createMediaStreamSource(tStream).connect(an);
+    var an = tCtx.createAnalyser(); an.fftSize = 1024; tGain = tCtx.createGain(); tGain.gain.value = micGain; tCtx.createMediaStreamSource(tStream).connect(tGain); tGain.connect(an);
     var fb = new Float32Array(an.fftSize);
-    $('vuTestBox').classList.add('testing'); $('btnMicTest').textContent = '■ テストを止める'; $('micMsg').textContent = '話してみてください';
+    $('vuTestBox').classList.add('testing'); $('btnMicTest').textContent = '■ テストを止める'; $('micMsg').textContent = '話してみてください（下のつまみで大きさを合わせられます）';
     var seen = 0;
     tTimer = setInterval(function () {
       an.getFloatTimeDomainData(fb); var pk = 0; for (var i = 0; i < fb.length; i++) { var a = Math.abs(fb[i]); if (a > pk) pk = a; }
@@ -3096,7 +3168,7 @@ var SCR = (function () {
           var data = audio.getChannelData(c);
           for (var i = 0; i < size; i++) mix[i] += data[from + i] / ch;
         }
-        await api('saveAudio', { sid: sid, name: sid + '_' + pad(s + 1) + '.wav', mime: 'audio/wav', audio: b64(toWav([mix], size, sr)) }, 2);
+        await api('saveAudio', { sid: sid, name: sid + '_' + pad(s + 1) + '.flac', mime: 'audio/flac', audio: b64(wavToFlac(toWav([mix], size, sr))) }, 2);
       }
       var ses = { id: sid, name: name, date: fd.getFullYear() + '-' + pad(fd.getMonth() + 1) + '-' + pad(fd.getDate()), kind: $('fKind').value || 'その他', talks: [
         { id: 't1', title: name, cong: '', speaker: '', startMs: 0, transcript: '', summary: '', note: '', tags: [], refs: [], status: '未整理', sumPos: 0 }] };
@@ -3224,6 +3296,37 @@ var SCR = (function () {
   };
   $('fStatus').onchange = renderList;
   $('btnReload').onclick = loadIndex;
+  // 保存した音を軽くする（WAV → FLAC。音質はそのまま、容量はおよそ半分）
+  function unb64(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  async function lightenSession(sid, say) {
+    var files = await api('listAudio', { sid: sid }, 1), done = 0, before = 0, after = 0;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i]; if (!/\.wav$/i.test(f.name)) continue;
+      say('音を軽くしています… ' + (i + 1) + ' / ' + files.length);
+      var r = await api('getAudio', { sid: sid, name: f.name }, 2);
+      var wav = unb64(r), flac = wavToFlac(wav);
+      if (!flac.length || flac.length >= wav.length) continue;
+      await api('saveAudio', { sid: sid, name: f.name.replace(/\.wav$/i, '.flac'), mime: 'audio/flac', audio: b64(flac) }, 2);
+      await api('deleteAudio', { sid: sid, name: f.name }, 1);
+      before += wav.length; after += flac.length; done++;
+    }
+    return { done: done, before: before, after: after };
+  }
+  function mbTxt(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + 'MB'; }
+  $('btnLight').onclick = async function () {
+    var msg = $('listMsg'), sids = [];
+    (index || []).forEach(function (x) { if (x.sid && sids.indexOf(x.sid) < 0) sids.push(x.sid); });
+    if (!sids.length) { msg.textContent = '記録がありません'; return; }
+    if (!window.confirm('保存してある音（WAV）を、音質そのままの軽い形式（FLAC）に変えます。\n時間がかかります（画面を閉じないでください）。\n変えたあとの音は、聞くことも文字起こしし直すこともできます。\n始めますか？')) return;
+    var tb = 0, ta = 0, tn = 0;
+    try {
+      for (var i = 0; i < sids.length; i++) {
+        var r = await lightenSession(sids[i], function (t) { msg.textContent = '（' + (i + 1) + '/' + sids.length + '件目）' + t; });
+        tb += r.before; ta += r.after; tn += r.done;
+      }
+      msg.textContent = tn ? tn + '本の音を軽くしました（' + mbTxt(tb) + ' → ' + mbTxt(ta) + '）' : '軽くできる音はありませんでした';
+    } catch (e) { msg.textContent = '途中で止まりました: ' + e.message + '（もう一度押すと続きから行います）'; }
+  };
 
   // ---------- 詳細 ----------
   var dSes = null, dTalk = null, snap = null, lastRange = null;
