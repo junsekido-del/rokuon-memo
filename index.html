@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.32</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.33</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnImp">音声ファイルを取り込む</button>
@@ -548,8 +548,8 @@ input,textarea{-webkit-text-security:none}
     <h2>会衆の成員の名簿</h2>
     <label class="f" for="ownGroup">自分の野外奉仕のグループ（「野外奉仕のための集まり」の司会者の候補が、このグループの人から出ます）</label>
     <input type="text" id="ownGroup" placeholder="名簿のグループ欄と同じ表記（例：1）">
-    <div class="hint">名前の後ろに付く「兄弟」「姉妹」を、一人ずつ選びます。予定表から入る名前にも自動で付きます。話者の名前の候補にも使います。</div>
-    <div class="row" id="memTools" style="margin:8px 0"><button id="btnMemAll">全員を選ぶ／解除</button><button id="btnMemNoSex">性別未設定の人を選ぶ</button><button id="btnMemDelSel">選んだ人を削除</button><button id="btnMemDelAll">全員を削除</button><button id="btnMemUndo" style="display:none">削除を元に戻す</button></div>
+    <div class="hint">「講演者」にチェックした人は、講演者の名前の候補に出ます（誰もチェックしていないときは、名簿の全員が候補になります）。名簿にいない外部の講演者は、下の「講演者」リストに入れておきます。名前の後ろに付く「兄弟」「姉妹」を、一人ずつ選びます。予定表から入る名前にも自動で付きます。話者の名前の候補にも使います。</div>
+    <div class="row" id="memTools" style="margin:8px 0"><button id="btnMemAll">全員を選ぶ／解除</button><button id="btnMemNoSex">性別未設定の人を選ぶ</button><button id="btnMemDelSel">選んだ人を削除</button><button id="btnMemDelAll">全員を削除</button><button id="btnMemSpkFrom">講演者リストの人にチェックを付ける</button><button id="btnMemUndo" style="display:none">削除を元に戻す</button></div>
     <div id="memSelMsg" class="hint"></div>
     <div id="memRows"></div>
     <div class="row" style="margin-top:10px"><button id="btnMemAdd">＋ 追加</button><button id="btnMemSave" class="primary">保存</button><span id="memMsg" class="hint"></span></div>
@@ -1336,7 +1336,8 @@ var SCR = (function () {
     var pg = findProg($('sesProg').value), cl = pg && pg.congs && pg.congs.length ? pg.congs : null;      // 大会などは、参加する会衆だけを候補にする
     fill('dlCong', cl || settings.congs || [], cl ? [] : (h.c || []));
     renderProgCongs(false);
-    fill('dlSpeaker', (settings.speakers || []).concat(plainMembers()), h.s || []);
+    var spkMem = (settings.members || []).map(memParse).filter(function (m) { return m.name && m.spk; }).map(function (m) { return m.name; });
+    fill('dlSpeaker', (settings.speakers || []).concat(spkMem.length ? spkMem : plainMembers()), h.s || []);      // 講演者にチェックした人がいれば、その人たちだけを候補にする
   }
   function noteNames(cong, speaker) {      // 入力した会衆名・講演者を履歴に。新しい会衆名はリストにも加える
     histAdd('c', cong); histAdd('s', speaker);
@@ -1348,7 +1349,7 @@ var SCR = (function () {
     refreshDatalists();
   }
   // ---------- 名簿（名前｜兄弟/姉妹｜グループ｜責任者/補佐） ----------
-  function memParse(s) { var p = String(s || '').split('｜'); return { name: (p[0] || '').trim(), sex: /^(兄弟|姉妹)$/.test((p[1] || '').trim()) ? p[1].trim() : '', group: (p[2] || '').trim(), role: /^(責任者|補佐)$/.test((p[3] || '').trim()) ? p[3].trim() : '' }; }
+  function memParse(s) { var p = String(s || '').split('｜'); return { name: (p[0] || '').trim(), sex: /^(兄弟|姉妹)$/.test((p[1] || '').trim()) ? p[1].trim() : '', group: (p[2] || '').trim(), role: /^(責任者|補佐)$/.test((p[3] || '').trim()) ? p[3].trim() : '', spk: (p[4] || '').trim() === '講演' }; }
   function nrm(s) { return String(s || '').replace(/[\s　]+/g, ''); }
   function memFind(name) {
     var n = nrm(name).replace(/(兄弟|姉妹)$/, ''), m = settings.members || [];
@@ -1361,7 +1362,7 @@ var SCR = (function () {
   }
   function honor(s) { return String(s || '').split('/').map(honor1).join('/'); }
   function plainMembers() { return (settings.members || []).map(function (x) { return memParse(x).name; }).filter(Boolean); }
-  function memStr(o) { return [o.name, o.sex, o.group, o.role].join('｜').replace(/｜+$/, ''); }
+  function memStr(o) { return [o.name, o.sex, o.group, o.role, o.spk ? '講演' : ''].join('｜').replace(/｜+$/, ''); }
   function addMemRow(v, hl) {
     var o = typeof v === 'string' ? memParse(v) : (v || { name: '', sex: '', group: '', role: '' });
     var r = el('div', 'drow mrow'), i = el('input'); i.type = 'text'; i.value = o.name; i.setAttribute('aria-label', '名前'); i.className = 'mn'; i.placeholder = '名前（例：寺本 安之）';
@@ -1373,13 +1374,14 @@ var SCR = (function () {
     var rl = el('select'); rl.className = 'mr'; rl.setAttribute('aria-label', '役割');
     [['', '役割'], ['責任者', '責任者'], ['補佐', '補佐']].forEach(function (a) { var x = el('option', null, a[1]); x.value = a[0]; rl.appendChild(x); }); rl.value = o.role;
     var d = el('button', null, '削除'); d.onclick = function () { r.remove(); memCount(); };
+    var sp = el('label', 'mspk'), spc = el('input'); spc.type = 'checkbox'; spc.className = 'msp'; spc.checked = !!o.spk; spc.setAttribute('aria-label', '講演者'); sp.appendChild(spc); sp.appendChild(document.createTextNode(' 講演者')); sp.style.cssText = 'flex:0 0 auto;white-space:nowrap;display:flex;align-items:center;gap:4px';
     var ck = el('input'); ck.type = 'checkbox'; ck.className = 'mk'; ck.setAttribute('aria-label', '選ぶ'); ck.style.cssText = 'flex:0 0 auto;width:22px;height:22px'; ck.onchange = memCount;
-    r.appendChild(ck); r.appendChild(i); r.appendChild(s); r.appendChild(gI); r.appendChild(rl); r.appendChild(d); $('memRows').appendChild(r); return i;
+    r.appendChild(ck); r.appendChild(i); r.appendChild(s); r.appendChild(gI); r.appendChild(rl); r.appendChild(sp); r.appendChild(d); $('memRows').appendChild(r); return i;
   }
   var memUndo = null;
   function memRowsAll() { return Array.prototype.slice.call($('memRows').querySelectorAll('.mrow')); }
   function memCount() { var n = memRowsAll().length, k = memRowsAll().filter(function (r) { return r.querySelector('.mk').checked; }).length; $('memSelMsg').textContent = n + '人' + (k ? '（' + k + '人を選んでいます）' : ''); }
-  function memSnap() { return memRowsAll().map(function (r) { return { name: r.querySelector('.mn').value, sex: r.querySelector('.ms').value, group: r.querySelector('.mg').value, role: r.querySelector('.mr').value }; }); }
+  function memSnap() { return memRowsAll().map(function (r) { return { name: r.querySelector('.mn').value, sex: r.querySelector('.ms').value, group: r.querySelector('.mg').value, role: r.querySelector('.mr').value, spk: r.querySelector('.msp').checked }; }); }
   function memDelete(rows, what) {
     if (!rows.length) { $('memSelMsg').textContent = '削除する人を選んでください'; return; }
     if (!window.confirm(what + '（' + rows.length + '人）を画面から削除します。\n「保存」を押すまでは確定しません。続けますか？')) return;
@@ -1389,13 +1391,18 @@ var SCR = (function () {
   $('btnMemAll').onclick = function () { var rs = memRowsAll(), all = rs.length && rs.every(function (r) { return r.querySelector('.mk').checked; }); rs.forEach(function (r) { r.querySelector('.mk').checked = !all; }); memCount(); };
   $('btnMemNoSex').onclick = function () { memRowsAll().forEach(function (r) { r.querySelector('.mk').checked = !r.querySelector('.ms').value; }); memCount(); };
   $('btnMemDelSel').onclick = function () { memDelete(memRowsAll().filter(function (r) { return r.querySelector('.mk').checked; }), '選んだ人'); };
+  $('btnMemSpkFrom').onclick = function () {      // 「講演者」リストの名前のうち、名簿にいる人に「講演者」のチェックを付ける
+    var names = readRows('spkRows').map(nrm), n = 0;
+    memRowsAll().forEach(function (r) { var c = r.querySelector('.msp'); if (!c.checked && names.indexOf(nrm(r.querySelector('.mn').value).replace(/(兄弟|姉妹)$/, '')) >= 0) { c.checked = true; n++; } });
+    $('memSelMsg').textContent = n + '人に「講演者」のチェックを付けました。「保存」で確定します';
+  };
   $('btnMemDelAll').onclick = function () { memDelete(memRowsAll(), '全員'); };
   $('btnMemUndo').onclick = function () { if (!memUndo) return; $('memRows').innerHTML = ''; memUndo.forEach(function (o) { addMemRow(o); }); memUndo = null; $('btnMemUndo').style.display = 'none'; memCount(); };
   function listMem(arr) { $('memRows').innerHTML = ''; (arr || []).forEach(function (x) { addMemRow(x); }); memUndo = null; $('btnMemUndo').style.display = 'none'; memCount(); }
   function readMem() {
     var seen = {}, out = [];
     Array.prototype.forEach.call($('memRows').querySelectorAll('.mrow'), function (r) {
-      var o = { name: r.querySelector('.mn').value.trim(), sex: r.querySelector('.ms').value, group: r.querySelector('.mg').value.trim(), role: r.querySelector('.mr').value };
+      var o = { name: r.querySelector('.mn').value.trim(), sex: r.querySelector('.ms').value, group: r.querySelector('.mg').value.trim(), role: r.querySelector('.mr').value, spk: r.querySelector('.msp').checked };
       if (!o.name || seen[nrm(o.name)]) return; seen[nrm(o.name)] = 1; out.push(memStr(o));
     });
     return out;
