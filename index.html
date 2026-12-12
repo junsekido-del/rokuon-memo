@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.41</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.42</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -714,7 +714,7 @@ input,textarea{-webkit-text-security:none}
         <div id="dSplitMsg" class="hint"></div><div id="dSplitPrev"></div>
         <div class="hint">文字起こしの文字だけをGeminiに送り、区切りの位置を探します（目安です）。確認して直してから確定できます。要約は分けたあとに作り直してください。</div>
       </details>
-      <div class="row" style="margin-top:8px"><button id="dRetrans">録音から文字起こしする（行事全体）</button><label class="chk" style="padding:0"><input type="checkbox" id="dDiar"> 話者を分ける</label></div>
+      <div class="row" style="margin-top:8px"><button id="dRetrans">録音から文字起こしする（行事全体）</button><button id="dResume">続きだけ文字起こしする</button><label class="chk" style="padding:0"><input type="checkbox" id="dDiar"> 話者を分ける</label></div>
       <div class="row" style="margin-top:8px"><button id="dSpeakers">話者に名前を割り当てる…</button><button id="dComm">コメントした人を一覧にする…</button></div>
       <div id="spkPanel" class="card sub"></div>
       <div id="commPanel" class="card sub"></div>
@@ -4020,17 +4020,23 @@ var SCR = (function () {
       .then(function () { $('dResum').disabled = false; });
   };
   // 保存済みの録音から、行事全体の文字起こしを作り直す
-  $('dRetrans').onclick = async function () {
+  async function runRetrans(resume) {
     if (!dSes || !dTalk) return;
-    var msg = $('dMsg');
+    var msg = $('dMsg'), lastMs = -1;
     try {
       readDetail();
       msg.textContent = '録音ファイルを確認中…';
       var files = await api('listAudio', { sid: dSes.id }, 1);
       if (!files.length) { msg.textContent = 'この行事には保存された録音がありません'; return; }
       var min = files.length * SEGMENT_MS / 60000;
-      if (!window.confirm('録音 ' + files.length + '本（最大約' + min + '分）を文字起こしします。この行事の文字起こしは新しいものに置き換わります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
-      $('dRetrans').disabled = true;
+      if (resume) {      // いまある文字起こしの、いちばん後ろの時刻から先だけを作る
+        dSes.talks.forEach(function (tk) { String(tk.transcript || '').split('\n').forEach(function (l) { var q = /^\[(\d+):(\d{2}):(\d{2})\]/.exec(l); if (q) { var v = ((+q[1]) * 3600 + (+q[2]) * 60 + (+q[3])) * 1000; if (v > lastMs) lastMs = v; } }); });
+        if (lastMs < 0) { msg.textContent = '文字起こしがまだ無いので、「録音から文字起こしする」を使ってください'; return; }
+        files = files.filter(function (f2) { var q = f2.name.match(/_(\d+)\.[A-Za-z0-9]+$/); return q ? parseInt(q[1], 10) * SEGMENT_MS > lastMs : true; });
+        if (!files.length) { msg.textContent = '続きの録音はありません（文字起こしは最後まで入っています）'; return; }
+        if (!window.confirm(fmt(lastMs) + ' のあとの録音 ' + files.length + '本を文字起こしして、いまの文字起こしの後ろに足します。これまでの文字起こしや直した内容は残ります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
+      } else if (!window.confirm('録音 ' + files.length + '本（最大約' + min + '分）を文字起こしします。この行事の文字起こしは新しいものに置き換わります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
+      $('dRetrans').disabled = true; $('dResume').disabled = true;
       var talks = dSes.talks, fresh = talks.map(function () { return ''; }), added = talks.map(function () { return []; });
       var prev = '', failed = 0, found = [];
       function talkAt(ms) {   // その時刻に話していた講演（録音していない項目は startMs が空なので除く）
@@ -4051,6 +4057,7 @@ var SCR = (function () {
           var t = line.match(/^\[?(\d{1,3}):(\d{2})\]?\s*(.*)$/);
           var text = line;
           if (t) { ms = base + (parseInt(t[1], 10) * 60 + parseInt(t[2], 10)) * 1000; ti = talkAt(ms); text = t[3]; }
+          if (resume && ms <= lastMs) return;
           text = applyDict(text); if (!text) return;
           prev = text;
           fresh[ti] += '[' + fmt(ms) + '] ' + text + '\n';
@@ -4066,21 +4073,25 @@ var SCR = (function () {
         added[found[x].ti].push('[' + fmt(found[x].ms) + '] 【聖句】' + found[x].p.ref + (body ? '\n　' + body : ''));
       }
       talks.forEach(function (tk, i) {
-        tk.transcript = fresh[i]; tk.sumPos = 0; tk.transcriptRaw = null; tk.speakerNames = null;
+        if (resume) { if (fresh[i]) { tk.transcript = (tk.transcript || '') + fresh[i]; if (tk.transcriptRaw) tk.transcriptRaw += fresh[i]; } }
+        else { tk.transcript = fresh[i]; tk.sumPos = 0; tk.transcriptRaw = null; tk.speakerNames = null; }
         if (added[i].length) appendNote(tk, added[i].join('\n') + '\n');
       });
-      talks.forEach(function (tk) { autoSpkTalk(tk, dSes); }); wtConductorFill(dSes);
+      if (!resume) talks.forEach(function (tk) { autoSpkTalk(tk, dSes); });
+      wtConductorFill(dSes);
       $('dTrans').value = dTalk.transcript || ''; $('dNoteRich').innerHTML = noteView(dTalk); fillRead();
       msg.textContent = '保存中…';
       var copy = JSON.parse(JSON.stringify(dSes)); delete copy.audioUrl;
       await api('saveSession', { session: copy }, 1);
-      msg.textContent = '文字起こしを作り直して保存しました' + (failed ? '（' + failed + '本は失敗。もう一度実行すると再挑戦できます）' : '');
+      msg.textContent = (resume ? '続きの文字起こしを足して保存しました' : '文字起こしを作り直して保存しました') + (failed ? '（' + failed + '本は失敗。もう一度実行すると再挑戦できます）' : '');
       loadIndex();
     } catch (e) {
       msg.textContent = '文字起こしに失敗: ' + e.message;
     }
-    $('dRetrans').disabled = false;
-  };
+    $('dRetrans').disabled = false; $('dResume').disabled = false;
+  }
+  $('dRetrans').onclick = function () { runRetrans(false); };
+  $('dResume').onclick = function () { runRetrans(true); };
 
   // ---------- 文字起こしの分割 ----------
   function splitItemsFor(mode) {
