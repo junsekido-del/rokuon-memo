@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.37</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.38</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -3105,7 +3105,7 @@ var SCR = (function () {
     var sec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + Math.floor(x.startMs / 1000);
     return pad(Math.floor(sec / 3600) % 24) + ':' + pad(Math.floor(sec / 60) % 60);
   }
-  // 左から右へなぞると「削除」ボタンが出る
+  // 右から左へなぞると「削除」ボタンが出る
   var swOpen = null;
   function swSet(w, x, anim) {
     Array.prototype.forEach.call(w.children, function (c) { if (c.classList.contains('swdel')) return; c.style.transition = anim ? '' : 'none'; c.style.transform = x ? 'translateX(' + (-x) + 'px)' : ''; });
@@ -3137,6 +3137,33 @@ var SCR = (function () {
       if (moved) { w._noClick = Date.now(); }
     }
     w.addEventListener('touchend', end); w.addEventListener('touchcancel', end);
+    // Macなど：マウスで右から左へドラッグ、トラックパッドを2本指で横になぞる、右クリック（Controlクリック）でも「削除」が出る
+    var md = false, mx0 = 0, my0 = 0;
+    w.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || e.target.closest('.swdel,button,input,select,textarea,a')) return;
+      md = true; mx0 = e.clientX; my0 = e.clientY; dx = 0; dir = ''; moved = false; base = w.classList.contains('swo') ? 96 : 0;
+      if (swOpen && swOpen !== w) { swOpen.classList.remove('swo'); swSet(swOpen, 0, true); swOpen = null; }
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!md) return;
+      var mx = e.clientX - mx0, my = e.clientY - my0;
+      if (!dir) { if (Math.abs(mx) < 6 && Math.abs(my) < 6) return; dir = Math.abs(mx) > Math.abs(my) ? 'h' : 'v'; }
+      if (dir !== 'h') return;
+      e.preventDefault(); moved = true; dx = mx;
+      w.classList.remove('swo'); swSet(w, Math.max(0, Math.min(110, base - dx)), false);
+    });
+    window.addEventListener('mouseup', function () { if (!md) return; md = false; end(); });
+    var wx = 0, wt = 0;
+    w.addEventListener('wheel', function (e) {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 2) return;
+      e.preventDefault(); var n = Date.now(); if (n - wt > 400) wx = 0; wt = n; wx += e.deltaX;
+      if (wx > 60 && !w.classList.contains('swo')) { w.classList.add('swo'); swSet(w, 0, true); swOpen = w; wx = 0; }
+      else if (wx < -60 && w.classList.contains('swo')) close();
+    }, { passive: false });
+    w.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      if (w.classList.contains('swo')) close(); else { if (swOpen && swOpen !== w) { swOpen.classList.remove('swo'); swSet(swOpen, 0, true); } w.classList.add('swo'); swSet(w, 0, true); swOpen = w; }
+    });
     w.addEventListener('click', function (e) {
       if (w._noClick && Date.now() - w._noClick < 400 && !e.target.closest('.swdel')) { e.stopPropagation(); e.preventDefault(); return; }      // なぞったあとの指離しを、タップとして扱わない
       if (w.classList.contains('swo') && !e.target.closest('.swdel')) { e.stopPropagation(); e.preventDefault(); close(); }
