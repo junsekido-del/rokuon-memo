@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.38</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.41</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -715,8 +715,9 @@ input,textarea{-webkit-text-security:none}
         <div class="hint">文字起こしの文字だけをGeminiに送り、区切りの位置を探します（目安です）。確認して直してから確定できます。要約は分けたあとに作り直してください。</div>
       </details>
       <div class="row" style="margin-top:8px"><button id="dRetrans">録音から文字起こしする（行事全体）</button><label class="chk" style="padding:0"><input type="checkbox" id="dDiar"> 話者を分ける</label></div>
-      <div class="row" style="margin-top:8px"><button id="dSpeakers">話者に名前を割り当てる…</button></div>
+      <div class="row" style="margin-top:8px"><button id="dSpeakers">話者に名前を割り当てる…</button><button id="dComm">コメントした人を一覧にする…</button></div>
       <div id="spkPanel" class="card sub"></div>
+      <div id="commPanel" class="card sub"></div>
       <div class="hint">保存してある録音を使って、この行事の文字起こしを作り直します。録音中に文字起こしできなかったときに使います。今ある文字起こしは置き換わります。</div>
     </div>
   </div>
@@ -2216,6 +2217,27 @@ var SCR = (function () {
     if (hit2 && !/(兄弟|姉妹)$/.test(name)) name += sex;
     return { cong: cong, name: name };
   }
+  // 「塔」研究の司会者が予定表に無いとき、「塔」研究の司会は〇〇兄弟です、のような言葉から名前を推測
+  function wtConductorParse(text) {
+    text = String(text || '').replace(/\[[\d:]+\]\s*/g, ' ').replace(/話者[A-Z][:：]\s*/g, '');
+    var ctx = '(?:ものみの塔|「塔」|『塔』|塔|研究)', m, nameRaw = '', sex = '';
+    m = new RegExp(ctx + '[^。！？]{0,12}?司会(?:者)?(?:は|を|が|として|には)?[、,\\s]*' + NAME_RE).exec(text);
+    if (!m) m = new RegExp(NAME_RE + '(?:が|に|の)[^。！？]{0,14}?' + ctx + '[^。！？]{0,10}?(?:司会|進め)').exec(text);
+    if (!m) return '';
+    nameRaw = m[1].replace(/[\s　]+/g, ' ').trim(); sex = m[2];
+    var hit = bestOf(nameRaw, plainMembers(), 0.6, nrm), name = hit ? honor1(hit) : nameRaw + sex;
+    if (hit && !/(兄弟|姉妹)$/.test(name)) name += sex;
+    return name;
+  }
+  function wtConductorFill(ses) {      // 週末の「塔」研究の話に司会者が入っていなければ、前の話の終わりと「塔」研究の初めから探す
+    if (!ses || !ses.talks || ses.talks.length < 2) return false;
+    var wi = -1; ses.talks.forEach(function (t, i) { if (wi < 0 && i > 0 && /^「塔」/.test(t.title || '')) wi = i; });
+    if (wi < 0) return false;
+    var wt = ses.talks[wi]; if (wt.speaker) return false;
+    var prev = String(ses.talks[wi - 1].transcript || ''), cur2 = String(wt.transcript || '');
+    var name = wtConductorParse(prev.slice(-1500) + '\n' + cur2.slice(0, 2500)); if (!name) return false;
+    wt.speaker = name; wt.gs = wt.gs || {}; wt.gs.s = 1; return true;
+  }
   var pendingIntro = null;
   function applyIntro(i, r) {
     var t = cur.talks[i]; if (!t) return; var gs = t.gs || {};
@@ -2275,6 +2297,7 @@ var SCR = (function () {
       var t = cur.talks[meta.talk];
       try { introCheck(text, meta.talk); } catch (er) {}
       t.transcript += '[' + fmt(meta.ms) + '] ' + text + '\n';
+      try { if (wtConductorFill(cur) && cur.talks[talkIdx] && /^「塔」/.test(cur.talks[talkIdx].title || '')) { $('tSpeaker').value = cur.talks[talkIdx].speaker; markGuess(); } } catch (er) {}
       logAdd('text', meta.ms, text); touch();
       if (!AUTO_SCRIPTURE) return;
       if (!t.refs) t.refs = [];
@@ -3544,8 +3567,13 @@ var SCR = (function () {
     api('loadSession', { id: sid }, 1).then(function (s) {
       dSes = s; dTalk = s.talks.filter(function (t) { return t.id === tid; })[0];
       if (!dTalk) throw new Error('講演が見つかりません');
+      var auto = autoSpkTalk(dTalk, dSes), wtc = wtConductorFill(dSes);
       fillRead(); fillEditor();
       $('dMsg').textContent = '';
+      if (auto || wtc) {
+        $('dMsg').textContent = (auto ? '話者の名前を自動で入れました（推測です。「話者に名前を割り当てる」で直せます）。' : '') + (wtc ? '「塔」研究の司会者を、録音の言葉から入れました（推測です）。' : '');
+        var cp = JSON.parse(JSON.stringify(dSes)); delete cp.audioUrl; api('saveSession', { session: cp }, 1).catch(function () {});
+      }
     }).catch(function (e) { $('dMsg').textContent = '読み込みに失敗: ' + e.message; });
   }
   function markDGuess() { var g = (dTalk && dTalk.gs) || {}; $('dCong').classList.toggle('guess', !!g.c); $('dSpeaker').classList.toggle('guess', !!g.s); }
@@ -3744,6 +3772,20 @@ var SCR = (function () {
     }
     return res;
   }
+  var autoSpkOn = lsGet('rm_autospk', '1') !== '0';
+  function autoSpkTalk(tk, ses) {      // 司会者が名前を呼んだ直後の話者などから、話者A・Bを名前に自動で置き換える（元の文字起こしは transcriptRaw に残す）
+    if (!autoSpkOn || !tk || tk.speakerNames || tk.transcriptRaw) return false;
+    var raw = tk.transcript || '', lines = parseSpk(raw); if (!lines.length) return false;
+    var roles = (ses && ses.roles) || {}, mem = plainMembers(), cands = mem.slice();
+    extraNames(lines, mem).forEach(function (n) { if (cands.indexOf(n) < 0) cands.push(n); });
+    [roles.chair, roles.reader, roles.conductor, tk.speaker].concat(roles.names || []).forEach(function (n) { if (n && cands.indexOf(n) < 0) cands.push(n); });
+    var guess = guessSpeakers(lines, cands, roles), map = {}, n = 0;
+    Object.keys(guess).forEach(function (k) { var nm = honor1(guess[k].name); if (nm) { map[k] = { name: nm, guess: true }; n++; } });
+    if (!n) return false;
+    tk.transcriptRaw = raw; tk.speakerNames = map;
+    tk.transcript = raw.split('\n').map(function (l) { var m = SPL.exec(l); return m && map[m[2]] ? m[1] + map[m[2]].name + ': ' + m[3] : l; }).join('\n');
+    return true;
+  }
   function renderSpeakers() {
     var box = $('spkPanel'); box.innerHTML = '';
     var raw = dTalk.transcriptRaw || $('dTrans').value, lines = parseSpk(raw);
@@ -3778,8 +3820,66 @@ var SCR = (function () {
     };
     box.appendChild(go);
     box.appendChild(el('div', 'hint', '推測は、司会者が名前を呼んだ直後の話者や、予定表の司会者・朗読者から付けた目安です。間違っていたら直してください。'));
+    var ac = el('label', 'chk'), ai = el('input'); ai.type = 'checkbox'; ai.checked = autoSpkOn; ai.id = 'autoSpkChk';
+    ai.onchange = function () { autoSpkOn = ai.checked; lsSet('rm_autospk', autoSpkOn ? '1' : '0'); };
+    ac.appendChild(ai); ac.appendChild(document.createTextNode(' 文字起こしのあと、話者の名前を自動で入れる')); box.appendChild(ac);
   }
-  $('dSpeakers').onclick = function () { $('replPanel').classList.remove('on'); $('verPanel').classList.remove('on'); var on = !$('spkPanel').classList.contains('on'); if (on) { if (!dTalk.transcriptRaw) dTalk.transcript = $('dTrans').value; renderSpeakers(); } $('spkPanel').classList.toggle('on', on); };
+  // ---------- コメントした人のピックアップ ----------
+  function commentList(raw) {
+    var rows = [], mem = plainMembers();
+    String(raw || '').split('\n').forEach(function (l) {
+      var m = /^(\[[\d:]+\]\s*)?(?:((?:話者[A-Z])|[^\s:：\[\]。、]{1,10}(?:[\s　][^\s:：。、]{1,6})?)[:：]\s*)?(.*)$/.exec(l.trim());
+      if (m && m[3]) rows.push({ ts: (m[1] || '').trim(), sp: m[2] || '', text: m[3].trim() });
+    });
+    var cands = mem.slice(); extraNames(rows, mem).forEach(function (n) { if (cands.indexOf(n) < 0) cands.push(n); });
+    function who(text) {
+      var hit = null;
+      cands.forEach(function (n) {
+        var sur = n.split(/[\s　]+/)[0], whole = n.replace(/[\s　]+/g, ''), core = whole.replace(/(兄弟|姉妹)$/, '');
+        var re = new RegExp('(' + [whole, core, sur].filter(function (x) { return x && x.length >= 2; }).map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')(?:兄弟|姉妹|さん|、|。|どうぞ)');
+        if (!hit && re.test(text)) hit = n;
+      });
+      return hit;
+    }
+    var out = {}, order = [];
+    function add(name, r) { if (!out[name]) { out[name] = []; order.push(name); } out[name].push(r); }
+    var labelled = rows.some(function (r) { return r.sp; });
+    if (labelled) {      // 話者ごと：名前を呼ぶ回数が一番多い人は司会者として除く
+      var calls = {}, best = '', mx = 0;
+      rows.forEach(function (r) { if (r.sp && who(r.text)) { calls[r.sp] = (calls[r.sp] || 0) + 1; if (calls[r.sp] > mx) { mx = calls[r.sp]; best = r.sp; } } });
+      rows.forEach(function (r) { if (r.sp && r.sp !== best && r.text.length >= 12) add(r.sp, r); });
+    } else {      // 名前が呼ばれた直後の行を、その人のコメントとする
+      var cur = null, n = 0;
+      rows.forEach(function (r) {
+        var w = r.text.length <= 70 ? who(r.text) : null;
+        if (w) { cur = w; n = 0; return; }
+        if (cur && n < 5 && r.text.length >= 10) { add(cur, r); n++; }
+      });
+    }
+    return order.map(function (k) { return { name: k, lines: out[k] }; });
+  }
+  $('dComm').onclick = function () {
+    var box = $('commPanel'); var on = !box.classList.contains('on');
+    $('spkPanel').classList.remove('on'); $('replPanel').classList.remove('on'); $('verPanel').classList.remove('on');
+    if (!on) { box.classList.remove('on'); return; }
+    box.innerHTML = ''; box.classList.add('on');
+    var list = commentList($('dTrans').value);
+    if (!list.length) { box.appendChild(el('div', 'hint', 'コメントした人を見つけられませんでした。司会者が名前を呼んでいる場合は、名簿に名前を入れておくか、「話者を分ける」で文字起こししてください。')); return; }
+    var text = '【コメントした人】\n';
+    list.forEach(function (g) {
+      var h = el('b', null, g.name + '（' + g.lines.length + '）'); box.appendChild(h);
+      text += '■ ' + g.name + '\n';
+      g.lines.forEach(function (r) { box.appendChild(el('div', 'smp', (r.ts ? r.ts + ' ' : '') + r.text)); text += (r.ts ? r.ts + ' ' : '') + r.text + '\n'; });
+    });
+    box.appendChild(el('div', 'hint', 'AIではなく、司会者が名前を呼んだ直後（話者を分けた録音では、その人の発言）から拾った目安です。'));
+    var go = el('button', 'primary', 'この一覧をメモに入れる'); go.style.marginTop = '10px';
+    go.onclick = function () {
+      appendNote(dTalk, '\n' + text); $('dNoteRich').innerHTML = noteView(dTalk); fillRead();
+      $('dMsg').textContent = 'メモに入れました。「保存」で確定します。'; box.classList.remove('on');
+    };
+    box.appendChild(go);
+  };
+  $('dSpeakers').onclick = function () { $('commPanel').classList.remove('on'); $('replPanel').classList.remove('on'); $('verPanel').classList.remove('on'); var on = !$('spkPanel').classList.contains('on'); if (on) { if (!dTalk.transcriptRaw) dTalk.transcript = $('dTrans').value; renderSpeakers(); } $('spkPanel').classList.toggle('on', on); };
   $('dMore').onclick = function (e) { e.stopPropagation(); $('dPop').classList.toggle('on'); };
   $('btnMenu').onclick = function (e) { e.stopPropagation(); $('menuPop').classList.toggle('on'); };
   document.addEventListener('click', function (e) {
@@ -3969,6 +4069,7 @@ var SCR = (function () {
         tk.transcript = fresh[i]; tk.sumPos = 0; tk.transcriptRaw = null; tk.speakerNames = null;
         if (added[i].length) appendNote(tk, added[i].join('\n') + '\n');
       });
+      talks.forEach(function (tk) { autoSpkTalk(tk, dSes); }); wtConductorFill(dSes);
       $('dTrans').value = dTalk.transcript || ''; $('dNoteRich').innerHTML = noteView(dTalk); fillRead();
       msg.textContent = '保存中…';
       var copy = JSON.parse(JSON.stringify(dSes)); delete copy.audioUrl;
