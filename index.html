@@ -445,7 +445,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.36</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.37</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -518,6 +518,7 @@ input,textarea{-webkit-text-security:none}
     </details>
     <label class="f" for="schText">予定（1行に1件：日付｜タイトル｜講演者｜司会者｜朗読者｜会衆｜「塔」司会｜No.。取り込み後に自由に直せます）</label>
     <textarea id="schText" style="min-height:14em" placeholder="2026-12-06｜講演のタイトル｜山田 太郎｜鈴木 一郎｜佐藤 次郎"></textarea>
+    <div class="row" style="margin-bottom:6px"><button id="btnYrUp">全部の日付の年を＋1</button><button id="btnYrDn">−1</button><span class="hint">年がずれて読み取られたとき用</span></div>
     <button id="btnSchSave" class="primary">保存</button>
   </div>
 </section>
@@ -1397,19 +1398,32 @@ var SCR = (function () {
     settings.schedules = settings.schedules.filter(function (x) { return x.id !== id; });
     saveSettings($('schMsg'), '削除しました').then(function () { fillSchSelects(); $('schSel').value = ''; $('schSel').onchange(); });
   };
+  function schYear(line, n) { return line.replace(/^(\d{4})-/, function (m, y) { return (+y + n) + '-'; }); }
+  function schShift(n) {
+    var t = $('schText').value; if (!t.trim()) return;
+    $('schText').value = t.split('\n').map(function (l) { return schYear(l, n); }).join('\n'); schTblRender();
+    $('schMsg').textContent = '日付の年を' + (n > 0 ? '＋1' : '−1') + 'しました。「保存」を押すと反映されます。';
+  }
+  $('btnYrUp').onclick = function () { schShift(1); }; $('btnYrDn').onclick = function () { schShift(-1); };
   $('schFile').onchange = async function () {
     var f = $('schFile').files[0]; if (!f) return;
     var msg = $('schMsg');
     try {
       msg.textContent = '予定表をGeminiで読み取り中…（数十秒かかることがあります）';
       var buf = await f.arrayBuffer();
-      var items = await api('parseSchedule', { pdf: b64(new Uint8Array(buf)), year: new Date().getFullYear(), type: $('schType').value });
+      var fy = /(20\d\d)/.exec(f.name), yr = fy ? +fy[1] : new Date().getFullYear();      // ファイル名に年があればそれを使う
+      var items = await api('parseSchedule', { pdf: b64(new Uint8Array(buf)), year: yr, type: $('schType').value });
       var lines = items.filter(function (it) { return /^\d{4}-\d{2}-\d{2}$/.test(it.date || ''); }).map(function (it) {
         return [it.date, it.title, it.speaker, it.chair, it.reader, it.cong, it.conductor, it.no].map(function (x) { return String(x || '').replace(/[｜|\n]/g, ' ').trim(); }).join('｜');
       });
+      var shifted = false;      // 年が書かれていない予定表（例：1月始まり）を今年として読むと、来年の予定が過去になるので、全部が1か月以上前なら1年進める
+      if (!fy && lines.length) {
+        var mx = lines.reduce(function (m, l) { var d = l.split('｜')[0]; return d > m ? d : m; }, ''), lim = new Date(); lim.setDate(lim.getDate() - 31);
+        if (mx < lim.getFullYear() + '-' + pad(lim.getMonth() + 1) + '-' + pad(lim.getDate())) { lines = lines.map(function (l) { return schYear(l, 1); }); shifted = true; }
+      }
       $('schSel').value = ''; $('schName').value = f.name.replace(/\.pdf$/i, ''); $('schText').value = lines.join('\n');
       if (!$('schCong').value) $('schCong').value = settings.ownCong || '';
-      msg.textContent = lines.length ? '読み取りました（' + lines.length + '件）。AIによる読み取りなので、日付・名前を確認・修正して「保存」を押してください。' : '予定を読み取れませんでした。PDFの形式を確認してください。';
+      msg.textContent = lines.length ? '読み取りました（' + lines.length + '件）。' + (shifted ? 'PDFに年が無く、すべて過去の日付になったため、1年進めました（日付を確認してください）。' : '') + 'AIによる読み取りなので、日付・名前を確認・修正して「保存」を押してください。' : '予定を読み取れませんでした。PDFの形式を確認してください。';
     } catch (e) { msg.textContent = '取り込みに失敗: ' + e.message; }
     $('schFile').value = '';
   };
