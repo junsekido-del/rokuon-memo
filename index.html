@@ -459,7 +459,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.51</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.53</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -1840,6 +1840,10 @@ var SCR = (function () {
         return '';
       });
     });
+    var mem = []; try { mem = plainMembers().filter(function (n) { return n && n.length <= 12; }).slice(0, 200); } catch (er) {}      // 名簿の名前も、聞き取りの手がかりにする
+    var cg = (settings.congs || []).map(function (n) { return String(n || '').trim(); }).filter(function (n) { return n && n.length <= 20; }).slice(0, 100);      // 会衆名のリストも渡す
+    mem = mem.concat(cg.filter(function (n) { return mem.indexOf(n) < 0; }));
+    out = mem.concat(out.filter(function (w) { return mem.indexOf(w) < 0; }));
     return out.length ? '、' + out.join('、') : '';
   }
   function applyDict(s) { dict.forEach(function (p) { s = s.split(p[0]).join(p[1]); }); return s; }
@@ -2295,7 +2299,7 @@ var SCR = (function () {
       for (var i0 = 0; i0 < items.length && !stopAll; i0 += 3) {
         var grp = items.slice(i0, i0 + 3);
         var outs = await Promise.all(grp.map(function (it) {
-          return api('transcribe', { audio: b64(it.wav instanceof Uint8Array ? it.wav : new Uint8Array(it.wav)), mime: 'audio/wav', terms: terms, title: it.title || '', prev: '', speakers: !!it.diar }, 0)
+          return api('transcribe', { audio: b64(it.wav instanceof Uint8Array ? it.wav : new Uint8Array(it.wav)), mime: 'audio/wav', terms: terms + memoTermsFrom([]), title: it.title || '', prev: '', speakers: !!it.diar }, 0)
             .then(function (t) { return { it: it, text: t }; }, function (er) { return { it: it, er: er }; });
         }));
         for (var q = 0; q < outs.length; q++) {
@@ -3565,7 +3569,7 @@ var SCR = (function () {
           if (d) frames.push({ t: Math.round(t), data: d });
         }
         var res;
-        try { res = await api('describeVideo', { audio: b64(toWav([mix], size, sr)), frames: frames, scenes: scenes, terms: terms, title: name, prev: prev.slice(-120), speakers: true }, 2); }
+        try { res = await api('describeVideo', { audio: b64(toWav([mix], size, sr)), frames: frames, scenes: scenes, terms: terms + memoTermsFrom([]), title: name, prev: prev.slice(-120), speakers: true }, 2); }
         catch (e) { failed++; out += '[' + fmt(base) + '] （この区間の解析に失敗: ' + e.message + '）\n'; continue; }
         var ms = base;
         String(res || '').split('\n').forEach(function (line) {
