@@ -91,6 +91,8 @@
   .grp small { display: block; font-weight: 400; color: var(--sub); font-size: 16px; margin-top: 2px; }
   .grp .arrow { flex-shrink: 0; color: var(--sub); font-size: 16px; }
   .grpBody { margin: 0 0 10px; }
+  .fld { display: block; margin: 8px 0 }
+  .fld select, .fld input[type=date] { display: block; width: 100%; margin-top: 3px }
   .pubmon { margin: 12px 0 4px; font-weight: 700; color: var(--accent); }
   .pubrow { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 10px 14px; border-radius: 12px; background: var(--chip); border: 1px solid transparent; }
   .pubrow .pd, .pubrow .ps { display: block; font-size: 14px; opacity: .8 } .pubrow .pt { display: block; font-size: 17px; font-weight: 600; margin: 2px 0 }
@@ -385,6 +387,7 @@ input,textarea{-webkit-text-security:none}
       <label class="f" for="sesSch">予定表（今日以降の予定を日付順に出します）</label>
       <select id="sesSch"></select>
       <select id="sesSchItem" style="margin-top:8px"></select>
+      <div id="schAuto" class="row" style="display:none"><span id="schAutoTx" class="hint" style="flex:1"></span><button id="schChange">変更</button></div>
     </div>
     <div id="chairBox" style="display:none">
       <label class="f" for="sesChair">司会者（名簿から選びます）</label>
@@ -449,11 +452,12 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.45</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.48</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
     <button id="btnImp">音声ファイルを取り込む</button>
+    <button id="btnBulkImp">プログラムに合わせて音声を取り込む…</button>
     <button id="btnVid">動画を取り込む</button>
     <label class="chk" style="padding:4px 12px"><input type="checkbox" id="vidScene"> 場面説明も付ける（画像も送るので少し高め）</label>
     <input type="file" id="vidFile" accept="video/*,.mp4,.mov,.m4v" style="display:none" aria-label="取り込む動画ファイル">
@@ -467,6 +471,20 @@ input,textarea{-webkit-text-security:none}
   <input type="search" id="q" placeholder="検索（例：先月、去年の秋 愛、11月の初め）">
   <div class="row" style="margin:8px 0"><button id="btnPub">公開講演の一覧（過去から）</button></div>
   <div id="pubPanel" class="card" hidden></div>
+  <div id="bpPanel" class="card" hidden>
+    <b>プログラムに合わせて音声を取り込む</b>
+    <div class="hint" style="margin:4px 0 8px">録音済みの音声を選ぶと、文字起こしをして、プログラムの項目ごとに分けます。複数ファイルは順番に処理します。</div>
+    <label class="fld">プログラム<select id="bpProg"></select></label>
+    <label class="fld">集会の種類<select id="bpKind"></select></label>
+    <label class="fld">日付（空なら、ファイル名の日付 → ファイルの更新日）<input type="date" id="bpDate"></label>
+    <div class="fld">分けたあと：
+      <label class="chk"><input type="radio" name="bpMode" value="confirm" checked> 確認する（おすすめ）</label>
+      <label class="chk"><input type="radio" name="bpMode" value="auto"> 確認なしで保存</label></div>
+    <label class="chk"><input type="checkbox" id="bpDiar"> 話者を分ける</label>
+    <div class="row" style="margin-top:8px"><button id="bpPick" class="primary">音声ファイルを選んで始める</button><button id="bpClose">閉じる</button></div>
+    <input type="file" id="bpFile" multiple accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov" style="display:none" aria-label="取り込む音声ファイル">
+    <div id="bpMsg" class="hint" style="margin-top:6px"></div>
+  </div>
   <select id="fKind" hidden aria-label="種別で絞り込む"><option value="">すべての種別</option></select>
   <div id="listMsg" class="hint"></div>
   <div id="talks"></div>
@@ -1154,7 +1172,16 @@ var SCR = (function () {
     }
     fillSchItems(); updateSetup();
   }
-  function fillSchItems() {
+  var schOpen = false;      // 予定を自動で選べたときは、選ぶ欄を隠して1行で見せる（「変更」で選び直せる）
+  function fillSchItems() { fillSchItems0(); schAutoSync(); }
+  function schAutoSync() {
+    var sc = findSch($('sesSch').value), it = curSchIt(), auto = !!(sc && it && !schOpen);
+    $('sesSch').style.display = auto ? 'none' : ''; $('sesSchItem').style.display = (sc && !auto) ? '' : 'none'; $('schAuto').style.display = auto ? 'flex' : 'none';
+    var lb = document.querySelector('label[for=sesSch]'); if (lb) lb.style.display = auto ? 'none' : '';
+    if (auto) $('schAutoTx').textContent = '予定：' + it.date.slice(5).replace('-', '月') + '日（' + youbi(it.date) + '）　' + (sc.type === '週中の集会' ? '週日の集会' : (it.title || '') + (it.speaker ? '／' + it.speaker : '')) + '　〔' + sc.name + '〕';
+  }
+  $('schChange').onclick = function () { schOpen = true; schAutoSync(); };
+  function fillSchItems0() {
     var box = $('sesSchItem'); box.innerHTML = '';
     var sc = findSch($('sesSch').value);
     box.style.display = sc ? '' : 'none';
@@ -1456,13 +1483,40 @@ var SCR = (function () {
       if (d.length) conflicts.push({ o: o, it: it }); else same++;
     });
     function show(it) { return (it.no ? 'No.' + it.no + ' ' : '') + (it.title || '（題なし）') + '／' + (it.speaker || '（講演者なし）'); }
-    if (conflicts.length) {
-      var lines = conflicts.slice(0, 6).map(function (c) { return c.it.date + '\n　いま：' + show(c.o) + '\n　新しい：' + show(c.it); }).join('\n');
-      if (!window.confirm('すでに登録されている日付で、主題・番号・講演者のどれかが違うものが ' + conflicts.length + '件あります。\n\n' + lines + (conflicts.length > 6 ? '\n…ほか' + (conflicts.length - 6) + '件' : '') + '\n\n新しい内容で上書きして登録しますか？\n（キャンセルすると、何も登録しません）')) { $('schMsg').textContent = '登録を中止しました（何も変えていません）'; if (changed) { settings.schedules = JSON.parse(snap); loadSettingsAgain(); } return; }
-    }
+    if (conflicts.length) { pubAsk(conflicts, show, function (rej) {
+      if (!rej) { $('schMsg').textContent = '登録を中止しました（何も変えていません）'; if (changed) { settings.schedules = JSON.parse(snap); loadSettingsAgain(); } return; }
+      var kept = conflicts.length - rej.length;
+      var t2 = rej.length ? String(text).split('\n').filter(function (l) { return rej.indexOf((l.split(/[｜|\t]/)[0] || '').trim()) < 0; }).join('\n') : text;
+      pubApply(m, t2, cong, added, same, kept, rej.length);
+    }); return; }
+    pubApply(m, text, cong, added, same, 0, 0);
+  }
+  function pubAsk(conflicts, show, cb) {      // 変わった日付ごとにチェックを入れて、新しい内容にするものを選ぶ
+    var old = $('pubAsk'); if (old) old.remove();
+    var box = el('div', null); box.id = 'pubAsk';
+    box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    var card = el('div', null); card.style.cssText = 'background:#fff;color:#222;border-radius:12px;max-width:640px;width:100%;max-height:85vh;overflow:auto;padding:16px';
+    card.appendChild(el('div', null, '内容が変わっている日付があります（' + conflicts.length + '件）。新しい内容にする日付にチェックを入れてください。チェックを外した日付は、いまの内容のままにします。'));
+    var cbs = [];
+    conflicts.forEach(function (c) {
+      var lb = el('label', null); lb.style.cssText = 'display:block;border-top:1px solid #ddd;margin-top:10px;padding-top:8px';
+      var ck = el('input', null); ck.type = 'checkbox'; ck.checked = true; ck.dataset.date = c.it.date; cbs.push(ck);
+      lb.appendChild(ck); lb.appendChild(el('b', null, ' ' + c.it.date + '（' + youbi(c.it.date) + '）'));
+      var a = el('div', null, 'いま：' + show(c.o)); a.style.cssText = 'margin-left:26px;color:#666';
+      var b = el('div', null, '新しい：' + show(c.it)); b.style.cssText = 'margin-left:26px';
+      lb.appendChild(a); lb.appendChild(b); card.appendChild(lb);
+    });
+    var row = el('div', null); row.style.cssText = 'display:flex;gap:8px;margin-top:14px;flex-wrap:wrap';
+    var ok = el('button', 'primary', 'この内容で登録する'), all = el('button', null, '全部チェック／全部外す'), cn = el('button', null, '登録しない');
+    ok.onclick = function () { var rej = cbs.filter(function (x) { return !x.checked; }).map(function (x) { return x.dataset.date; }); box.remove(); cb(rej); };
+    cn.onclick = function () { box.remove(); cb(null); };
+    all.onclick = function () { var on = !cbs.every(function (x) { return x.checked; }); cbs.forEach(function (x) { x.checked = on; }); };
+    row.appendChild(ok); row.appendChild(all); row.appendChild(cn); card.appendChild(row); box.appendChild(card); document.body.appendChild(box);
+  }
+  function pubApply(m, text, cong, added, same, kept, rejected) {
     m.text = schSortText(schMergeText(m.text, text, PUBT)); if (cong) { m.cong = cong; settings.ownCong = cong; }
     $('schMsg').textContent = '保存中…';
-    saveSettings($('schMsg'), '登録しました（新しく ' + added + '件・そのまま上書き ' + same + '件' + (conflicts.length ? '・確認して上書き ' + conflicts.length + '件' : '') + '）').then(function () {
+    saveSettings($('schMsg'), '登録しました（新しく ' + added + '件・そのまま上書き ' + same + '件' + (kept ? '・確認して上書き ' + kept + '件' : '') + (rejected ? '・いまのまま残す ' + rejected + '件' : '') + '）').then(function () {
       fillSchSelects(); schSelFill(); $('schSel').value = PUBID; $('schName').value = m.name; $('schText').value = m.text; schTblRender(); if (!$('pubPanel').hidden) pubRender();
     });
   }
@@ -2492,6 +2546,10 @@ var SCR = (function () {
       dayIts = schItems(sch).filter(function (x) { return x.date === schIt.date; });
       var bodyIts = dayIts.filter(function (x) { return !/^(開会|閉会)/.test(x.title); });
       if (g && /^#\[/m.test(g.text)) progText = weekSlice(g.text, schIt.date) || '';          // ワークブックの該当週
+      if (g && /^#\[/m.test(g.text) && progText) {      // ワークブックの歌の番号を、予定表にある番号（会衆で決めた歌）に合わせる
+        var sg = bodyIts.filter(function (x) { return /^(\d{1,2}:\d{2}\s*)?歌/.test(x.title); })[0];
+        if (sg) { var st2 = sg.title.replace(/^\d{1,2}:\d{2}\s*/, ''); progText = progText.split('\n').map(function (l) { return /^\d+番の歌$/.test(l.trim()) ? st2 : l; }).join('\n'); }
+      }
       else if (!g || !weekSlice(g.text, schIt.date)) progText = bodyIts.map(function (x) { return x.title; }).join('\n');   // ワークブックが無ければ予定表の項目から
     }
     if (weekend) {      // 週末は、公開講演と「塔」研究をセットで用意。「塔」研究には、その週の記事の題名を入れる
@@ -4119,7 +4177,7 @@ var SCR = (function () {
       .then(function () { $('dResum').disabled = false; });
   };
   // 保存済みの録音から、行事全体の文字起こしを作り直す
-  async function runRetrans(resume) {
+  async function runRetrans(resume, noConfirm) {
     if (!dSes || !dTalk) return;
     var lastMs = -1, msg = { set textContent(v) { $('dMsg').textContent = v; $('dRtMsg').textContent = v; if (v && !/…$/.test(v)) { try { toast(v); } catch (er) {} } } };      // 進み具合は、ボタンのすぐ下にも出す
     msg.textContent = '準備しています…';
@@ -4135,7 +4193,7 @@ var SCR = (function () {
         files = files.filter(function (f2) { var q = f2.name.match(/_(\d+)\.[A-Za-z0-9]+$/); return q ? parseInt(q[1], 10) * SEGMENT_MS > lastMs : true; });
         if (!files.length) { msg.textContent = '続きの録音はありません（文字起こしは最後まで入っています）'; return; }
         if (!window.confirm(fmt(lastMs) + ' のあとの録音 ' + files.length + '本を文字起こしして、いまの文字起こしの後ろに足します。これまでの文字起こしや直した内容は残ります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
-      } else if (!window.confirm('録音 ' + files.length + '本（最大約' + min + '分）を文字起こしします。この行事の文字起こしは新しいものに置き換わります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
+      } else if (!noConfirm && !window.confirm('録音 ' + files.length + '本（最大約' + min + '分）を文字起こしします。この行事の文字起こしは新しいものに置き換わります。Geminiの利用料がかかります。実行しますか？')) { msg.textContent = ''; return; }
       $('dRetrans').disabled = true; $('dContTr').disabled = true;
       var talks = dSes.talks, fresh = talks.map(function () { return ''; }), added = talks.map(function () { return []; });
       var prev = '', failed = 0, found = [];
@@ -4235,6 +4293,102 @@ var SCR = (function () {
     } catch (e) { msg.textContent = '分割に失敗: ' + e.message; }
     $('dSplitGo').disabled = false;
   };
+
+  // ---------- プログラムに合わせて、録音済みの音声をまとめて取り込む ----------
+  var bpWaiter = null, bpBusy = false;
+  function bpDateOf(f) {
+    var m = /(20\d{2})[-_.年]?(\d{1,2})[-_.月]?(\d{1,2})/.exec(f.name || '');
+    if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    var fd = new Date(f.lastModified || Date.now()); return fd.getFullYear() + '-' + pad(fd.getMonth() + 1) + '-' + pad(fd.getDate());
+  }
+  $('btnBulkImp').onclick = function () {
+    $('menuPop').classList.remove('on');
+    var box = $('bpPanel'); box.hidden = !box.hidden; if (box.hidden) return;
+    var ps = (settings.programs || []).filter(function (g) { return !/\|塔\]/.test(g.text || ''); });
+    $('bpProg').innerHTML = ''; ps.forEach(function (g) { var o = el('option', null, g.name || '（名前なし）'); o.value = g.id; $('bpProg').appendChild(o); });
+    $('bpKind').innerHTML = ''; KINDS.forEach(function (k) { var o = el('option', null, k); o.value = k; $('bpKind').appendChild(o); });
+    $('bpKind').value = $('fKind').value || '週中の集会';
+    $('bpMsg').textContent = ps.length ? '' : 'プログラムがまだありません。設定の「プログラムの取り込み」で、先に登録してください。';
+    try { box.scrollIntoView({ block: 'start' }); } catch (er) {}
+  };
+  $('bpClose').onclick = function () { $('bpPanel').hidden = true; };
+  $('bpPick').onclick = function () {
+    if (bpBusy) return;
+    if (!$('bpProg').value) { $('bpMsg').textContent = 'プログラムを選んでください'; return; }
+    $('bpFile').click();
+  };
+  async function bpImportOne(f, o) {      // 音声を5分ごとに保存し、プログラムを付けた行事を作る
+    if (f.size > 300 * 1024 * 1024) throw new Error('ファイルが大きすぎます（300MBまで）');
+    var ctx = null;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+      var buf = await f.arrayBuffer();
+      var audio = await new Promise(function (ok, ng) { ctx.decodeAudioData(buf, ok, function () { ng(new Error('この形式の音声は読み込めませんでした')); }); });
+      var sr = audio.sampleRate, ch = audio.numberOfChannels, len = audio.length;
+      var segLen = Math.floor(sr * SEGMENT_MS / 1000), n = Math.ceil(len / segLen);
+      var now = new Date(), sid = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '_' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+      for (var s = 0; s < n; s++) {
+        o.say('Driveに保存中… ' + (s + 1) + ' / ' + n);
+        var from = s * segLen, size = Math.min(segLen, len - from), mix = new Float32Array(size);
+        for (var c = 0; c < ch; c++) { var data = audio.getChannelData(c); for (var i = 0; i < size; i++) mix[i] += data[from + i] / ch; }
+        await api('saveAudio', { sid: sid, name: sid + '_' + pad(s + 1) + '.flac', mime: 'audio/flac', audio: b64(wavToFlac(toWav([mix], size, sr))) }, 2);
+      }
+      var nm = f.name.replace(/\.[A-Za-z0-9]+$/, '');
+      var ses = { id: sid, name: o.date.slice(5).replace('-', '月') + '日 ' + o.kind, date: o.date, kind: o.kind, progId: o.prog.id, prog: true, talks: [
+        { id: 't1', title: nm, cong: '', speaker: '', startMs: 0, transcript: '', summary: '', note: '', tags: [], refs: [], status: '未整理', sumPos: 0 }] };
+      if (o.diar) ses.diar = true;
+      await api('saveSession', { session: ses }, 1);
+      return sid;
+    } finally { if (ctx) { try { ctx.close(); } catch (e) {} } }
+  }
+  function bpWait(ms, cond) { return new Promise(function (res) { var t0 = Date.now(), iv = setInterval(function () { if (cond() || Date.now() - t0 > ms) { clearInterval(iv); res(cond()); } }, 150); }); }
+  $('bpFile').onchange = async function () {
+    var files = Array.prototype.slice.call($('bpFile').files); $('bpFile').value = '';
+    if (!files.length || bpBusy) return;
+    var g = findProg($('bpProg').value); if (!g) { $('bpMsg').textContent = 'プログラムを選んでください'; return; }
+    var mode = (document.querySelector('input[name=bpMode]:checked') || {}).value || 'confirm', msg = $('bpMsg');
+    if (!window.confirm(files.length + '本の音声を、「' + (g.name || 'プログラム') + '」に合わせて文字起こしし、項目ごとに分けます。\n分けたあと：' + (mode === 'auto' ? '確認なしで保存' : '1本ずつ確認') + '\nGeminiの利用料がかかります。実行しますか？')) return;
+    bpBusy = true; $('bpPick').disabled = true;
+    var okN = 0, errs2 = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i], tag = '（' + (i + 1) + '/' + files.length + '）' + f.name + '：';
+      try {
+        var o = { prog: g, kind: $('bpKind').value, date: $('bpDate').value || bpDateOf(f), diar: $('bpDiar').checked, say: function (t) { msg.textContent = tag + t; } };
+        msg.textContent = tag + '音声を読み込み中…';
+        var sid = await bpImportOne(f, o);
+        await loadIndex(); openG[sid] = true; renderList();
+        openDetail(sid, 't1');
+        if (!(await bpWait(15000, function () { return dSes && dSes.id === sid && dTalk && $('dMsg').textContent !== '読み込み中…'; }))) throw new Error('メモを開けませんでした');
+        $('dDiar').checked = $('bpDiar').checked;
+        msg.textContent = tag + '文字起こし中…（長い録音は数分かかります）';
+        await runRetrans(false, true);
+        dTalk = dSes.talks[0];
+        if (!String(dTalk.transcript || '').trim()) throw new Error('文字起こしができませんでした（メモの詳細画面で「録音から文字起こしする」を試してください）');
+        $('dTrans').value = dTalk.transcript;
+        msg.textContent = tag + '項目ごとに分けています…';
+        $('dSplitMode').value = 'items'; $('dSplitBox').open = true; splitFill();
+        if ($('dSplitItems').value.split('\n').filter(Boolean).length < 2) throw new Error('このプログラムに、分ける項目がありません');
+        await $('dSplitGo').onclick();
+        var okb = $('dSplitPrev').querySelector('button.primary');
+        if (!okb) throw new Error($('dSplitMsg').textContent || '区切りが見つかりませんでした');
+        if (mode === 'auto') { await okb.onclick(); }
+        else {
+          msg.textContent = tag + '分けた内容を確認してください。（メモの詳細画面で「この内容で分ける」を押すと次へ進みます）';
+          var sk = el('button', null, '分けずに次へ'); sk.style.marginLeft = '8px'; okb.parentNode.appendChild(sk);
+          await new Promise(function (res) {
+            bpWaiter = res; sk.onclick = function () { bpWaiter = null; res(); };
+            var iv = setInterval(function () { if (!$('detail').classList.contains('on')) { clearInterval(iv); if (bpWaiter === res) bpWaiter = null; res(); } if (!bpWaiter) clearInterval(iv); }, 500);
+          });
+        }
+        okN++;
+      } catch (e) { errs2.push(f.name + '：' + e.message); }
+    }
+    $('detail').classList.remove('on'); bpBusy = false; $('bpPick').disabled = false;
+    await loadIndex(); renderList();
+    msg.textContent = okN + '本を取り込みました' + (errs2.length ? '。うまくいかなかったもの：' + errs2.join(' / ') : '。メモ一覧に並んでいます。');
+  };
+
   function showSplitPreview(pts, lines) {
     var box = $('dSplitPrev'); box.innerHTML = '';
     var rows = [];
@@ -4266,7 +4420,7 @@ var SCR = (function () {
         var copy = JSON.parse(JSON.stringify(dSes)); delete copy.audioUrl;
         await api('saveSession', { session: copy }, 1);
         $('dSplitMsg').textContent = use.length + '個に分けて保存しました。一覧に反映されます';
-        box.innerHTML = ''; loadIndex();
+        box.innerHTML = ''; loadIndex(); if (bpWaiter) { var wv = bpWaiter; bpWaiter = null; wv(); }
       } catch (e) { $('dSplitMsg').textContent = '保存に失敗: ' + e.message; ok.disabled = false; }
     };
     box.appendChild(ok);
