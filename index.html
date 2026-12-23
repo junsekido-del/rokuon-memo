@@ -459,7 +459,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.50</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.51</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -686,6 +686,7 @@ input,textarea{-webkit-text-security:none}
         <div class="grow"><label class="f" for="dSpeaker">講演者</label><input type="text" id="dSpeaker" list="dlSpeaker"></div>
       </div>
       <label class="f" for="dSesName">行事名（メモ一覧の見出し。この行事の講演すべてに共通）</label><input type="text" id="dSesName">
+      <label class="f" for="dSesDate">日付（録音した日。この行事の講演すべてに共通）</label><input type="date" id="dSesDate">
       <label class="f" for="dKind">行事の種別（この行事の講演すべてに共通）</label>
       <select id="dKind"></select>
       <label class="f" for="dSeries">まとまりの名前（巡回訪問など。同じ名前の行事が一つにまとまります）</label>
@@ -3697,7 +3698,7 @@ var SCR = (function () {
   function fillEditor() {
     var t = dTalk;
     $('dTitle').value = t.title || ''; $('dCong').value = t.cong || ''; $('dSpeaker').value = t.speaker || ''; markDGuess();
-    $('dSesName').value = dSes.name || ''; $('dKind').value = dSes.kind || 'その他'; $('dSeries').value = dSes.series || ''; fillSeriesList();
+    $('dSesName').value = dSes.name || ''; $('dSesDate').value = /^\d{4}-\d{2}-\d{2}$/.test(dSes.date || '') ? dSes.date : ''; $('dKind').value = dSes.kind || 'その他'; $('dSeries').value = dSes.series || ''; fillSeriesList();
     $('dChair').value = (dSes.roles && dSes.roles.chair) || ''; $('dReader').value = (dSes.roles && dSes.roles.reader) || '';
     $('dTags').value = (t.tags || []).join('、'); $('dStatus').value = t.status || '未整理';
     $('dSummary').value = t.summary || ''; $('dTrans').value = t.transcript || '';
@@ -3747,6 +3748,7 @@ var SCR = (function () {
   function readDetail() {
     dTalk.title = $('dTitle').value.trim(); dTalk.cong = $('dCong').value.trim(); dTalk.speaker = $('dSpeaker').value.trim();
     if ($('dSesName').value.trim()) dSes.name = $('dSesName').value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test($('dSesDate').value)) dSes.date = $('dSesDate').value;
     dSes.kind = $('dKind').value; if ($('dSeries').value.trim()) dSes.series = $('dSeries').value.trim(); else delete dSes.series;
     var ch = $('dChair').value.trim(), rd = $('dReader').value.trim();
     if (ch || rd) { var oldR = dSes.roles || {}; dSes.roles = { chair: ch, reader: rd, conductor: oldR.conductor || '', names: oldR.names || [] }; } else delete dSes.roles;
