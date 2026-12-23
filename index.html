@@ -357,16 +357,23 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 h2 { font-size: 20px; font-weight: 700; letter-spacing: .01em; }
 label.f { font-size: 13px; font-weight: 500; letter-spacing: .02em; margin: 14px 0 5px; text-transform: none; }
 .hint { font-size: 14px; }
-.grp { border-left: 0 !important; background: transparent !important; padding: 10px 6px 4px !important; margin-top: 16px !important; font-size: 19px !important; font-weight: 700; letter-spacing: .01em; }
-.grp small { font-size: 13px !important; opacity: .7; }
-.talk { padding: 12px 14px; }
-.talk b { font-size: 16.5px !important; font-weight: 600; }
 .bib { font-size: 17px !important; border-radius: 10px; border-width: 1px; }
 button[data-go] { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; text-align: left; }
 button[data-go] .ic { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 16px; border-radius: 8px; background: var(--ic); box-shadow: none; flex: none; margin: 0; }
 .chk { font-size: 16px; padding: 8px 0; } .chk input { width: 20px; height: 20px; }
 input[type=file] { font-size: 14px; color: var(--sub); max-width: 100%; }
 input[type=file]::file-selector-button { font: inherit; font-size: 15px; font-weight: 500; min-height: 36px; padding: 4px 14px; margin-right: 10px; border: 0; border-radius: 9px; background: var(--chip); color: var(--ink); }
+/* 一覧：項目色の左線を残し、詰めて1行に収める。月ごとにまとめる */
+.grp { line-height: 1.3; font-size: 16px !important; padding: 7px 12px !important; margin-top: 5px !important; font-weight: 700; }
+.grp small { font-size: 12px !important; }
+.talk { padding: 6px 12px !important; }
+.talk b { font-size: 14.5px !important; font-weight: 500; margin-bottom: 0 !important; line-height: 1.35; }
+.talk small { font-size: 12px !important; line-height: 1.35 !important; }
+.trow.kid .talk b { font-size: 13.5px !important; }
+.grpBody { margin: 0 0 4px; }
+.mon { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; min-height: 38px !important; margin-top: 14px; padding: 4px 6px !important; background: none !important; color: var(--accent-d); font-size: 15px; font-weight: 700; letter-spacing: .02em; border-radius: 8px !important; }
+.mon small { color: var(--sub); font-weight: 400; font-size: 12px; margin-left: auto; }
+.mon .arrow { color: var(--sub); font-size: 13px; }
 #timer { font-weight: 600; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -490,7 +497,7 @@ input[type=file]::file-selector-button { font: inherit; font-size: 15px; font-we
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.55</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.57</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -3434,8 +3441,21 @@ var SCR = (function () {
     });
     if (collapseAll) { index.forEach(function (x) { openG[gkey(x)] = false; }); Object.keys(openP).forEach(function (k) { openP[k] = false; }); collapseAll = false; }
     var td = new Date(), today = td.getFullYear() + '-' + pad(td.getMonth() + 1) + '-' + pad(td.getDate());
+    var monCnt = {}, latestM = order.length ? groups[order[0]][0].date.slice(0, 7) : '', lastM = '';
+    order.forEach(function (s0) { var m0 = groups[s0][0].date.slice(0, 7); monCnt[m0] = (monCnt[m0] || 0) + 1; if (m0 > latestM) latestM = m0; });
+    function monOpen(m) { return openM[m] !== undefined ? openM[m] : (!!q || !!fTag || m === latestM); }      // 直近の月だけ開く（検索中はすべて開く）
     order.forEach(function (sid) {
       var g = groups[sid];
+      if (!todoFirst) {
+        var mk = g[0].date.slice(0, 7);
+        if (mk !== lastM) {
+          lastM = mk; var mo = monOpen(mk), mh = el('button', 'mon');
+          mh.setAttribute('aria-expanded', mo ? 'true' : 'false');
+          mh.appendChild(el('span', 'arrow', mo ? '▾' : '▸')); mh.appendChild(el('span', null, /^\d{4}-\d{2}$/.test(mk) ? mk.slice(0, 4) + '年' + (+mk.slice(5)) + '月' : '日付なし')); mh.appendChild(el('small', null, monCnt[mk] + '件'));
+          mh.onclick = function () { openM[mk] = !mo; renderList(); }; box.appendChild(mh);
+        }
+        if (!monOpen(mk)) return;
+      }
       var open = openG[sid] !== undefined ? openG[sid] : (!!q || !!fTag || g[0].date === today);   // 基本は折りたたみ。今日の行事だけ開く
       var h = el('button', 'grp'); h.style.borderLeftColor = kindColor(kindOf(g[0]));
       h.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -3444,8 +3464,9 @@ var SCR = (function () {
       if (ser) g.sort(function (a, b) { return a.sid < b.sid ? -1 : a.sid > b.sid ? 1 : 0; });
       var n = todo(sid);
       gt.appendChild(el('small', null, (ser || nm1 !== kl ? kl : '') + (ser ? '　' + (ds[0] === ds[ds.length - 1] ? ds[0] : ds[0] + '〜' + ds[ds.length - 1]) + '　' + Object.keys(g.reduce(function (m, x) { m[x.sid] = 1; return m; }, {})).length + '回の記録' : '') + (ser || nm1 !== kl ? '　' : '') + g.length + '件' + (n ? '　未整理 ' + n + '件' : '　すべて整理済')));
-      h.appendChild(gt); h.appendChild(el('span', 'arrow', open ? '▾' : '▸'));
-      h.onclick = function () { openG[sid] = !open; renderList(); };
+      var solo = (kindOf(g[0]) === '野外奉仕のための集まり' && g.length === 1 && !ser);      // 録音が1回だけの行事は、見出しを押すとそのまま録音の画面を開く
+      h.appendChild(gt); h.appendChild(el('span', 'arrow', solo ? '›' : (open ? '▾' : '▸')));
+      h.onclick = solo ? function () { selKey = g[0].sid + '/' + g[0].tid; openDetail(g[0].sid, g[0].tid); } : function () { openG[sid] = !open; renderList(); };
       var hw = el('div', 'swp'); hw.appendChild(h); addSwipe(hw, (ser ? 'このまとまり（' + g[0].series + '）のメモ ' : 'この行事のメモ ') + g.length + '件をすべて削除しますか？（Googleドライブのごみ箱に入ります）', function () { delGroup(g); });
       box.appendChild(hw);
       if (!open) return;
@@ -3500,7 +3521,7 @@ var SCR = (function () {
     $('listTitle').textContent = (kd || (fTag ? '' : 'メモ一覧')) + (fTag ? '＃' + fTag : '');
     renderKinds();
   }
-  var openG = {}, openP = {};
+  var openG = {}, openP = {}, openM = {};
   $('fKind').onchange = renderList;
   $('chkTodo').onchange = renderList;
 
@@ -4550,7 +4571,7 @@ var SCR = (function () {
     document.body.dataset.view = tab;
     $('logPane').classList.remove('on');
     $('detail').classList.remove('on');
-    if (tab === 'list' && !keep) { $('fKind').value = ''; fTag = ''; $('q').value = ''; $('fStatus').value = ''; collapseAll = true; }   // 「メモ一覧」を押したら、すべてのメモを収納した状態で表示
+    if (tab === 'list' && !keep) { $('fKind').value = ''; fTag = ''; $('q').value = ''; $('fStatus').value = ''; collapseAll = true; openM = {}; }   // 「メモ一覧」を押したら、すべてのメモを収納した状態で表示
     if ((tab === 'list' || wide()) && cfg.url && cfg.token) loadIndex(); else if (tab === 'list') renderList();
   }
   document.body.dataset.view = 'rec';
