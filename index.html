@@ -459,7 +459,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.53</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.54</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
@@ -680,6 +680,7 @@ input,textarea{-webkit-text-security:none}
   <!-- 編集 -->
   <div id="dEditor">
     <div class="card">
+      <label class="f" for="dPubPick">公開講演の予定表から選ぶ（過去の分も出ます。選ぶとタイトル・講演者・会衆が入ります）</label><select id="dPubPick"></select>
       <label class="f" for="dTitle">タイトル</label><input type="text" id="dTitle">
       <div class="row" style="margin-top:8px">
         <div class="grow"><label class="f" for="dCong">会衆</label><input type="text" id="dCong" list="dlCong"></div>
@@ -3702,6 +3703,7 @@ var SCR = (function () {
   function fillEditor() {
     var t = dTalk;
     $('dTitle').value = t.title || ''; $('dCong').value = t.cong || ''; $('dSpeaker').value = t.speaker || ''; markDGuess();
+    pubPickFill();
     $('dSesName').value = dSes.name || ''; $('dSesDate').value = /^\d{4}-\d{2}-\d{2}$/.test(dSes.date || '') ? dSes.date : ''; $('dKind').value = dSes.kind || 'その他'; $('dSeries').value = dSes.series || ''; fillSeriesList();
     $('dChair').value = (dSes.roles && dSes.roles.chair) || ''; $('dReader').value = (dSes.roles && dSes.roles.reader) || '';
     $('dTags').value = (t.tags || []).join('、'); $('dStatus').value = t.status || '未整理';
@@ -3749,6 +3751,24 @@ var SCR = (function () {
   function markDGuess() { var g = (dTalk && dTalk.gs) || {}; $('dCong').classList.toggle('guess', !!g.c); $('dSpeaker').classList.toggle('guess', !!g.s); }
   $('dCong').addEventListener('input', function () { if (dTalk && dTalk.gs) { delete dTalk.gs.c; markDGuess(); } });
   $('dSpeaker').addEventListener('input', function () { if (dTalk && dTalk.gs) { delete dTalk.gs.s; markDGuess(); } });
+  function pubPickFill() {      // 公開講演の予定表（過去も含む全期間）から、その日に近い順に並べて選べるようにする
+    var sel = $('dPubPick'); sel.innerHTML = '';
+    var o0 = el('option', null, '（選ばない）'); o0.value = ''; sel.appendChild(o0);
+    var all = [];
+    (settings.schedules || []).filter(function (g) { return g.type === PUBT; }).forEach(function (g) { schItems(g).forEach(function (it) { all.push(it); }); });
+    var base = (dSes && dSes.date) || todayStr();
+    all.sort(function (a, b) { return dayDiff(a.date, base) - dayDiff(b.date, base) || (a.date < b.date ? -1 : 1); });
+    all.forEach(function (it) {
+      var o = el('option', null, it.date + '（' + youbi(it.date) + '）' + (it.no ? ' No.' + it.no : '') + '　' + (it.title || '（題なし）') + (it.speaker ? '／' + it.speaker : ''));
+      o.value = JSON.stringify({ t: it.title || '', s: it.speaker || '', c: it.cong || '' }); sel.appendChild(o);
+    });
+    sel.style.display = all.length ? '' : 'none'; var lb = document.querySelector('label[for=dPubPick]'); if (lb) lb.style.display = all.length ? '' : 'none';
+  }
+  $('dPubPick').addEventListener('change', function () {
+    if (!this.value) return;
+    try { var v = JSON.parse(this.value); if (v.t) $('dTitle').value = v.t; if (v.s) $('dSpeaker').value = v.s; if (v.c) $('dCong').value = v.c; } catch (e) {}
+    if (dTalk && dTalk.gs) { delete dTalk.gs.s; delete dTalk.gs.c; markDGuess(); }
+  });
   function readDetail() {
     dTalk.title = $('dTitle').value.trim(); dTalk.cong = $('dCong').value.trim(); dTalk.speaker = $('dSpeaker').value.trim();
     if ($('dSesName').value.trim()) dSes.name = $('dSesName').value.trim();
