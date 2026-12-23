@@ -337,6 +337,37 @@ input,textarea{-webkit-text-security:none}
 .trow,.swp{touch-action:pan-y}
 .vu.testing i{background:#3E8EF7}
 @media (max-width:899px){#btnPause{min-height:44px}}
+
+/* ===== v10.55 見た目の整え（iOS風・控えめ） ===== */
+:root { --bg:#000; --card:#1C1C1E; --chip:#2C2C2E; --line:#2f2f33; --edge:#3a3a3e; --accent:#E0B84A; }
+body { font-size: 17px; letter-spacing: .01em; -webkit-font-smoothing: antialiased; }
+nav { background: rgba(28,28,30,.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: .5px solid var(--line); }
+nav button { font-size: 12.5px; font-weight: 500; border-bottom: 0 !important; letter-spacing: .02em; }
+nav button.on { color: var(--accent-d); font-weight: 600; }
+nav button .ic { width: 22px !important; height: 22px !important; font-size: 17px !important; background: transparent !important; box-shadow: none !important; border-radius: 0; margin: 0 0 1px !important; filter: grayscale(1) opacity(.7); }
+nav button.on .ic { filter: none; }
+@media (min-width:900px) { nav button { font-size: 15px; } nav button .ic { margin: 0 10px 0 0 !important; } nav button.on { box-shadow: none !important; background: var(--chip); border-radius: 10px; } }
+button { font-size: 16px; min-height: 44px; padding: 6px 16px; border-radius: 10px; border: 0; background: var(--chip); font-weight: 500; transition: opacity .12s, transform .12s; }
+button:active { opacity: .7; transform: scale(.98); }
+button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.stop { background: rgba(255,107,87,.14); color: var(--red-d); border: 0; }
+input[type=text], input[type=password], input[type=search], input[type=date], select, textarea { font-size: 17px; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 0; background: var(--chip); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.card { border-radius: 14px; padding: 16px; }
+h2 { font-size: 20px; font-weight: 700; letter-spacing: .01em; }
+label.f { font-size: 13px; font-weight: 500; letter-spacing: .02em; margin: 14px 0 5px; text-transform: none; }
+.hint { font-size: 14px; }
+.grp { border-left: 0 !important; background: transparent !important; padding: 10px 6px 4px !important; margin-top: 16px !important; font-size: 19px !important; font-weight: 700; letter-spacing: .01em; }
+.grp small { font-size: 13px !important; opacity: .7; }
+.talk { padding: 12px 14px; }
+.talk b { font-size: 16.5px !important; font-weight: 600; }
+.bib { font-size: 17px !important; border-radius: 10px; border-width: 1px; }
+button[data-go] { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; text-align: left; }
+button[data-go] .ic { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 16px; border-radius: 8px; background: var(--ic); box-shadow: none; flex: none; margin: 0; }
+.chk { font-size: 16px; padding: 8px 0; } .chk input { width: 20px; height: 20px; }
+input[type=file] { font-size: 14px; color: var(--sub); max-width: 100%; }
+input[type=file]::file-selector-button { font: inherit; font-size: 15px; font-weight: 500; min-height: 36px; padding: 4px 14px; margin-right: 10px; border: 0; border-radius: 9px; background: var(--chip); color: var(--ink); }
+#timer { font-weight: 600; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -459,7 +490,7 @@ input,textarea{-webkit-text-security:none}
 
 <!-- メモ一覧 -->
 <section id="tab-list">
-  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.54</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
+  <div class="lhead"><h1 id="listTitle">メモ一覧</h1><small style="opacity:.5;margin-left:6px">v10.55</small><button id="btnMenu" aria-label="メニュー">⋯</button></div>
   <div id="menuPop">
     <button id="btnReload">更新</button>
     <button id="btnLight">保存した音を軽くする（全件）</button>
